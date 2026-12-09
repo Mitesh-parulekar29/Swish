@@ -1,53 +1,36 @@
-const API_URL = "http://localhost:5000/api/auth";
+import { API_BASE, ApiError, apiRequest } from "../../utils/apiClient";
 
-export async function registerUser(data) {
-  const response = await fetch(`${API_URL}/register`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-  });
+const API_URL = `${API_BASE}/api/auth`;
 
-  const result = await response.json();
+export { ApiError };
 
-  if (!response.ok) {
-    throw new Error(result.message || "Registration failed");
-  }
-
-  return result;
+export function getVerificationConfig() {
+  return apiRequest(`${API_URL}/verification-config`);
 }
 
-export async function loginUser(data) {
-  const response = await fetch(`${API_URL}/login`, {
+export function registerUser(data) {
+  return apiRequest(`${API_URL}/register`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
     body: JSON.stringify(data),
   });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(result.message || "Login failed");
-  }
-
-  return result;
 }
 
-export async function getCurrentUser(token) {
-  const response = await fetch(`${API_URL}/me`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+export function loginUser(data) {
+  return apiRequest(`${API_URL}/login`, {
+    method: "POST",
+    body: JSON.stringify(data),
   });
+}
 
-  const result = await response.json();
+export function logoutUser(token) {
+  return apiRequest(`${API_URL}/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
 
-  if (!response.ok) {
-    throw new Error(result.message || "Failed to get user");
-  }
-
-  return result;
+export function getCurrentUser(token) {
+  return apiRequest(`${API_URL}/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
 }

@@ -1,32 +1,29 @@
 const User = require('../models/User');
+const CampusMember = require('../models/CampusMember');
 const generateToken = require('../utils/generateToken');
 const generateUsername = require('../utils/generateUsername');
-const { ROLES } = require('../models/User');
+const {
+  getAllowedDomains,
+  getVerificationMode,
+  isEmailDomainAllowed,
+  getPublicCampusConfig,
+} = require('../config/campusConfig');
+
+// GET /api/auth/verification-config
+const getVerificationConfig = (req, res) => {
+  return res.status(200).json({
+    success: true,
+    data: getPublicCampusConfig(),
+  });
+};
 
 // POST /api/auth/register
-// Creates a new user. Does NOT log the user in or return a token -
-// the frontend is expected to send them to /login after a successful response.
+// Creates a new unverified campus user. Never grants admin role and never issues a JWT.
 const register = async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password, requestedRole, department, course, batch } = req.validatedBody;
 
-    if (!name || !email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Name, email and password are required',
-      });
-    }
-
-    if (password.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be at least 8 characters long',
-      });
-    }
-
-    const normalizedEmail = email.toLowerCase().trim();
-
-    const existingUser = await User.findOne({ email: normalizedEmail });
+    const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(409).json({
         success: false,
@@ -34,22 +31,84 @@ const register = async (req, res) => {
       });
     }
 
-    const safeRole = ROLES.includes(role) ? role : 'student';
-    const username = await generateUsername(normalizedEmail);
+    const mode = getVerificationMode();
+    const domainAllowed = isEmailDomainAllowed(email);
+    const rosterMember = await CampusMember.findOne({ email, isActive: true });
+    const rosterAllowed = Boolean(rosterMember);
+
+    let eligible = false;
+    if (mode === 'domain') {
+      eligible = domainAllowed;
+    } else if (mode === 'roster') {
+      eligible = rosterAllowed;
+    } else if (mode === 'domain_or_roster') {
+      eligible = domainAllowed || rosterAllowed;
+    } else if (mode === 'domain_and_roster') {
+      eligible = domainAllowed && rosterAllowed;
+    } else if (mode === 'admin_approval') {
+      eligible = true;
+    }
+
+    if (!eligible) {
+      const domainsConfigured = getAllowedDomains().length > 0;
+      const reason =
+        mode === 'domain' && !domainsConfigured
+          ? 'Campus registration requires institutional email domains to be configured by an administrator.'
+          : 'Registration is restricted to verified campus members. Use an approved institutional email or request campus roster approval.';
+      return res.status(403).json({
+        success: false,
+        code: 'CAMPUS_ELIGIBILITY_REQUIRED',
+        message: reason,
+      });
+    }
+
+    if (rosterMember) {
+      if (rosterMember.claimedBy) {
+        return res.status(409).json({
+          success: false,
+          message: 'This campus roster entry has already been registered',
+        });
+      }
+      if (requestedRole && requestedRole !== rosterMember.role) {
+        return res.status(403).json({
+          success: false,
+          code: 'ROLE_MISMATCH',
+          message: 'Requested role does not match your campus roster designation',
+        });
+      }
+    }
+
+    const assignedRole = rosterMember ? rosterMember.role : requestedRole || 'student';
+    const verificationMethod =
+      mode === 'admin_approval' && !domainAllowed && !rosterAllowed
+        ? 'admin_approval'
+        : rosterAllowed
+          ? 'campus_roster'
+          : 'domain_email';
+
+    const username = await generateUsername(email);
 
     const user = await User.create({
-      name: name.trim(),
-      email: normalizedEmail,
+      name,
+      email,
       password,
-      role: safeRole,
+      role: assignedRole,
       username,
+      department: department ?? rosterMember?.department ?? '',
+      course: course ?? '',
+      batch: batch ?? '',
+      isVerified: false,
+      verificationStatus: 'pending',
+      verificationMethod,
     });
 
     return res.status(201).json({
       success: true,
-      message: 'User registered successfully',
+      message: 'Registration submitted. An administrator must approve your campus account before you can sign in.',
       data: {
-        user: user.toPublicJSON(),
+        user: user.toPublicJSON({ includeEmail: true }),
+        verificationRequired: true,
+        verificationMethod,
       },
     });
   } catch (error) {
@@ -59,6 +118,7 @@ const register = async (req, res) => {
         message: 'An account with this email already exists',
       });
     }
+    console.error('REGISTER ERROR:', error.message);
     return res.status(500).json({
       success: false,
       message: 'Something went wrong during registration',
@@ -67,25 +127,17 @@ const register = async (req, res) => {
 };
 
 // POST /api/auth/login
-// Authenticates an existing user and returns a JWT + user profile.
+// Authenticates an existing verified user and returns a JWT + user profile.
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
-
-    if (!email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email and password are required',
-      });
-    }
-
-    const normalizedEmail = email.toLowerCase().trim();
+    const { email, password } = req.validatedBody;
 
     // password has `select: false` on the schema, so it must be explicitly requested.
-    const user = await User.findOne({ email: normalizedEmail }).select('+password');
+    const user = await User.findOne({ email }).select('+password');
     if (!user) {
       return res.status(401).json({
         success: false,
+        code: 'INVALID_CREDENTIALS',
         message: 'Invalid email or password',
       });
     }
@@ -94,6 +146,7 @@ const login = async (req, res) => {
     if (!isMatch) {
       return res.status(401).json({
         success: false,
+        code: 'INVALID_CREDENTIALS',
         message: 'Invalid email or password',
       });
     }
@@ -101,6 +154,7 @@ const login = async (req, res) => {
     if (user.isSuspended) {
       return res.status(403).json({
         success: false,
+        code: 'ACCOUNT_SUSPENDED',
         message: 'This account has been suspended',
       });
     }
@@ -108,7 +162,8 @@ const login = async (req, res) => {
     if (!user.isVerified) {
       return res.status(403).json({
         success: false,
-        message: 'Please verify your account before logging in',
+        code: 'ACCOUNT_UNVERIFIED',
+        message: 'Your campus account must be approved by an administrator before logging in',
       });
     }
 
@@ -122,30 +177,53 @@ const login = async (req, res) => {
       message: 'Login successful',
       data: {
         token,
-        user: user.toPublicJSON(),
+        user: user.toPublicJSON({ includeEmail: true }),
       },
     });
   } catch (error) {
-  console.error("LOGIN ERROR:", error);
+    console.error('LOGIN ERROR:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Something went wrong during login',
+    });
+  }
+};
 
-  return res.status(500).json({
-    success: false,
-    message: error.message,
-  });
-}
+// POST /api/auth/logout
+// Revokes all previously issued JWTs for the current user by bumping tokenVersion.
+const logout = async (req, res) => {
+  try {
+    req.user.tokenVersion = (req.user.tokenVersion || 0) + 1;
+    await req.user.save();
+    return res.status(200).json({
+      success: true,
+      message: 'Logged out successfully',
+    });
+  } catch (error) {
+    console.error('LOGOUT ERROR:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to log out',
+    });
+  }
 };
 
 // GET /api/auth/me
-// Returns the currently authenticated user. Relies on authMiddleware having
-// already verified the JWT and attached req.user.
+// Returns the currently authenticated verified user.
 const getMe = async (req, res) => {
   return res.status(200).json({
     success: true,
     message: 'Authenticated user retrieved successfully',
     data: {
-      user: req.user.toPublicJSON(),
+      user: req.user.toPublicJSON({ includeEmail: true }),
     },
   });
 };
 
-module.exports = { register, login, getMe };
+module.exports = {
+  getVerificationConfig,
+  register,
+  login,
+  logout,
+  getMe,
+};

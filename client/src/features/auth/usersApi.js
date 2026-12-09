@@ -1,18 +1,26 @@
-const API_URL = "http://localhost:5000/api/users";
+import { API_BASE, apiRequest } from "../../utils/apiClient";
 
-async function request(token, path, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, {
+const API_URL = `${API_BASE}/api/users`;
+
+function request(token, path, options = {}) {
+  return apiRequest(`${API_URL}${path}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
       ...(options.headers || {}),
     },
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Request failed");
-  return result;
 }
+
+export const getMyProfile = (token) => request(token, "/me");
+export const updateMyProfile = (token, data) =>
+  request(token, "/me", { method: "PATCH", body: JSON.stringify(data) });
+export const uploadMyAvatar = (token, file) => {
+  const formData = new FormData();
+  formData.append("avatar", file);
+  return request(token, "/me/avatar", { method: "POST", body: formData });
+};
+export const deleteMyAvatar = (token) => request(token, "/me/avatar", { method: "DELETE" });
 
 export const getSuggestions = (token) => request(token, "/suggestions");
 export const searchUsers = (token, q) => request(token, `/search?q=${encodeURIComponent(q)}`);
