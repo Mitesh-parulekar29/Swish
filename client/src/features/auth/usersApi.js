@@ -27,3 +27,6 @@ export const searchUsers = (token, q) => request(token, `/search?q=${encodeURICo
 export const getUser = (token, username) => request(token, `/${encodeURIComponent(username)}`);
 export const followUser = (token, id) => request(token, `/${id}/follow`, { method: "POST" });
 export const unfollowUser = (token, id) => request(token, `/${id}/follow`, { method: "DELETE" });
+
+export const getFollowers = (token, userId) => request(token, `/${encodeURIComponent(userId)}/followers`);
+export const getFollowing = (token, userId) => request(token, `/${encodeURIComponent(userId)}/following`);

@@ -16,6 +16,14 @@ const postSchema = new mongoose.Schema(
       trim: true,
       maxlength: MAX_IMAGE_URL_LENGTH,
     },
+    imagePublicId: { type: String, default: '', maxlength: 255 },
+    imageMeta: {
+      width: { type: Number, default: 0 },
+      height: { type: Number, default: 0 },
+      bytes: { type: Number, default: 0 },
+      format: { type: String, default: '' },
+      mimeType: { type: String, default: '' },
+    },
     caption: {
       type: String,
       default: '',

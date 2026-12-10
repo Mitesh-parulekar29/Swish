@@ -1,6 +1,13 @@
 const mongoose = require('mongoose');
 
-const NOTIFICATION_TYPES = Object.freeze(['like', 'comment', 'follow']);
+const NOTIFICATION_TYPES = Object.freeze([
+  'like',
+  'comment',
+  'follow',
+  'follow_request',
+  'follow_request_accepted',
+  'message',
+]);
 
 const notificationSchema = new mongoose.Schema(
   {
@@ -52,18 +59,28 @@ const notificationSchema = new mongoose.Schema(
 notificationSchema.index({ recipient: 1, createdAt: -1, _id: -1 });
 notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
 
-// Deduplication indexes prevent duplicate notifications across retries and toggles
+// Deduplication indexes prevent duplicate notifications across retries and toggles.
+// Each index needs an explicit name: several share the same key pattern and would otherwise
+// receive the same auto-generated name, and MongoDB rejects the later ones.
 notificationSchema.index(
   { recipient: 1, actor: 1, type: 1, post: 1 },
-  { unique: true, partialFilterExpression: { type: 'like' } }
+  { name: 'dedupe_like', unique: true, partialFilterExpression: { type: 'like' } }
 );
 notificationSchema.index(
   { recipient: 1, actor: 1, type: 1 },
-  { unique: true, partialFilterExpression: { type: 'follow' } }
+  { name: 'dedupe_follow', unique: true, partialFilterExpression: { type: 'follow' } }
+);
+notificationSchema.index(
+  { recipient: 1, actor: 1, type: 1 },
+  { name: 'dedupe_follow_request', unique: true, partialFilterExpression: { type: 'follow_request' } }
+);
+notificationSchema.index(
+  { recipient: 1, actor: 1, type: 1 },
+  { name: 'dedupe_follow_request_accepted', unique: true, partialFilterExpression: { type: 'follow_request_accepted' } }
 );
 notificationSchema.index(
   { recipient: 1, actor: 1, type: 1, commentId: 1 },
-  { unique: true, partialFilterExpression: { type: 'comment' } }
+  { name: 'dedupe_comment', unique: true, partialFilterExpression: { type: 'comment' } }
 );
 
 const Notification = mongoose.model('Notification', notificationSchema);

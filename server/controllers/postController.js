@@ -2,9 +2,11 @@ const mongoose = require('mongoose');
 const Post = require('../models/Post');
 const { MAX_CAPTION_LENGTH, MAX_IMAGE_URL_LENGTH } = require('../models/Post');
 const User = require('../models/User');
-const { safeUnlink } = require('../middleware/uploadMiddleware');
+const Notification = require('../models/Notification');
+const { uploadImageBuffer, isCloudinaryConfigured } = require('../services/cloudinaryService');
 const { deletePostWithCleanup } = require('../utils/postCleanup');
 const { createNotificationSafe } = require('../utils/notificationService');
+const { getRelationship, hasId, sameId, decorateRelationUsers } = require('../utils/relationshipService');
 
 const CONTROL_CHARS_MULTILINE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const DEFAULT_EXPLORE_WINDOW_DAYS = 30;
@@ -68,15 +70,18 @@ async function checkPostAccess(postId, currentUser) {
     return { errorStatus: 404, errorMessage: 'Post not found' };
   }
 
-  const author = await User.findById(post.user).select('isSuspended isVerified blockedUsers');
+  const author = await User.findById(post.user).select('+blockedUsers isSuspended isVerified isPrivate followers');
   if (!author || author.isSuspended || !author.isVerified) {
     return { errorStatus: 404, errorMessage: 'Post not found' };
   }
 
-  const currentBlockedAuthor = (currentUser.blockedUsers || []).some((id) => id.equals(author._id));
-  const authorBlockedCurrent = (author.blockedUsers || []).some((id) => id.equals(currentUser._id));
-  if (currentBlockedAuthor || authorBlockedCurrent) {
-    return { errorStatus: 403, errorMessage: 'You cannot interact with this post' };
+  const me = await User.findById(currentUser._id).select('+blockedUsers');
+  const relationship = await getRelationship(me, author);
+  if (relationship.isBlocked || relationship.blockedByTarget) {
+    return { errorStatus: 404, errorMessage: 'Post not found' };
+  }
+  if (!relationship.canViewContent) {
+    return { errorStatus: 403, errorMessage: 'This account is private. Follow it to see its posts.' };
   }
 
   return { post, author };
@@ -99,14 +104,12 @@ const serializePost = (post) => ({
 });
 
 const createPost = async (req, res) => {
-  const uploadedPath = req.file?.path;
-
+  
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const { caption = '', image = '' } = body;
 
     if (typeof caption !== 'string' || typeof image !== 'string') {
-      safeUnlink(uploadedPath);
       return res.status(400).json({ success: false, message: 'Invalid post data' });
     }
 
@@ -114,7 +117,6 @@ const createPost = async (req, res) => {
     const trimmedImage = image.trim();
 
     if (trimmedCaption.length > MAX_CAPTION_LENGTH || CONTROL_CHARS_MULTILINE.test(trimmedCaption)) {
-      safeUnlink(uploadedPath);
       return res.status(400).json({
         success: false,
         message: `Caption must be ${MAX_CAPTION_LENGTH} valid characters or fewer`,
@@ -126,7 +128,6 @@ const createPost = async (req, res) => {
     const hasCaption = Boolean(trimmedCaption);
 
     if (!hasCaption && !hasUploadedFile && !hasImageString) {
-      safeUnlink(uploadedPath);
       return res.status(400).json({ success: false, message: 'Add an image or caption' });
     }
 
@@ -137,10 +138,32 @@ const createPost = async (req, res) => {
       });
     }
 
+    let uploaded = null;
+    if (hasUploadedFile) {
+      if (!isCloudinaryConfigured()) {
+        return res.status(503).json({ success: false, message: 'Image uploads are temporarily unavailable' });
+      }
+      uploaded = await uploadImageBuffer(req.file.buffer, {
+        category: 'posts',
+        ownerId: String(req.user._id),
+        mimetype: req.file.mimetype,
+      });
+    }
+
     const post = await Post.create({
       user: req.user._id,
       caption: trimmedCaption,
-      image: hasUploadedFile ? `/uploads/posts/${req.file.filename}` : trimmedImage,
+      image: uploaded ? uploaded.url : trimmedImage,
+      imagePublicId: uploaded ? uploaded.publicId : '',
+      imageMeta: uploaded
+        ? {
+            width: uploaded.width,
+            height: uploaded.height,
+            bytes: uploaded.bytes,
+            format: uploaded.format,
+            mimeType: uploaded.mimeType,
+          }
+        : undefined,
     });
 
     await User.findByIdAndUpdate(req.user._id, { $inc: { postsCount: 1 } });
@@ -148,7 +171,6 @@ const createPost = async (req, res) => {
 
     return res.status(201).json({ success: true, data: { post: serializePost(post) } });
   } catch (error) {
-    safeUnlink(uploadedPath);
     console.error('CREATE POST ERROR:', error.message);
     return res.status(500).json({ success: false, message: 'Something went wrong while creating the post' });
   }
@@ -167,7 +189,8 @@ const getFeed = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Not authorized, user no longer exists' });
     }
 
-    const blockedSet = new Set((user.blockedUsers || []).map((id) => String(id)));
+    const usersBlockingMe = await User.find({ blockedUsers: req.user._id }).distinct('_id');
+    const blockedSet = new Set([...(user.blockedUsers || []), ...usersBlockingMe].map((id) => String(id)));
     const candidateIds = [req.user._id, ...(user.following || [])].filter(
       (id) => !blockedSet.has(String(id))
     );
@@ -227,7 +250,7 @@ const getExplorePosts = async (req, res) => {
     const windowStart = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
 
     const [me, usersBlockingMe] = await Promise.all([
-      User.findById(req.user._id).select('blockedUsers'),
+      User.findById(req.user._id).select('blockedUsers following'),
       User.find({ blockedUsers: req.user._id }).distinct('_id'),
     ]);
     if (!me) {
@@ -235,10 +258,12 @@ const getExplorePosts = async (req, res) => {
     }
 
     const excludedAuthors = [...(me.blockedUsers || []), ...usersBlockingMe];
+    // Private accounts' posts are only visible to their followers (and the owner).
     const eligibleAuthors = await User.find({
       isSuspended: false,
       isVerified: true,
       _id: { $nin: excludedAuthors },
+      $or: [{ isPrivate: false }, { isPrivate: { $exists: false } }, { _id: { $in: me.following || [] } }, { _id: req.user._id }],
     }).select('_id');
     const eligibleAuthorIds = eligibleAuthors.map((u) => u._id);
 
@@ -315,8 +340,17 @@ const getUserPosts = async (req, res) => {
       username: req.params.username.toLowerCase(),
       isSuspended: false,
       isVerified: true,
-    });
+    }).select('+blockedUsers isPrivate followers');
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    const me = await User.findById(req.user._id).select('+blockedUsers');
+    const relationship = await getRelationship(me, user);
+    if (relationship.isBlocked || relationship.blockedByTarget) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    if (!relationship.canViewContent) {
+      return res.json({ success: true, data: { posts: [], isPrivate: true } });
+    }
 
     const posts = await Post.find({ user: user._id })
       .populate('user', 'name username profileImage')
@@ -494,7 +528,121 @@ const deletePost = async (req, res) => {
   }
 };
 
+// PATCH /api/posts/:id  { caption } — owner only.
+const updatePostCaption = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid post ID' });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if (typeof body.caption !== 'string') {
+      return res.status(400).json({ success: false, message: 'Caption must be a string' });
+    }
+    const caption = body.caption.trim();
+    if (caption.length > MAX_CAPTION_LENGTH || CONTROL_CHARS_MULTILINE.test(caption)) {
+      return res.status(400).json({
+        success: false,
+        message: `Caption must be ${MAX_CAPTION_LENGTH} valid characters or fewer`,
+      });
+    }
+
+    const post = await Post.findOne({ _id: req.params.id, user: req.user._id });
+    if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+    if (!caption && !post.image) {
+      return res.status(400).json({ success: false, message: 'A post needs a caption or an image' });
+    }
+
+    post.caption = caption;
+    await post.save();
+    await post.populate('user', 'name username profileImage');
+
+    return res.json({
+      success: true,
+      message: 'Caption updated',
+      data: {
+        post: {
+          ...serializePost(post),
+          isLiked: post.likes.some((id) => id.equals(req.user._id)),
+        },
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to update caption' });
+  }
+};
+
+// GET /api/posts/:id/likes — people who liked a post, respecting post visibility and blocks.
+const listPostLikes = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid post ID' });
+    }
+    const access = await checkPostAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ success: false, message: access.errorMessage });
+    }
+
+    const [post, me] = await Promise.all([
+      Post.findById(req.params.id).select('likes'),
+      User.findById(req.user._id).select('following blockedUsers'),
+    ]);
+    const blockedIds = new Set((me.blockedUsers || []).map(String));
+
+    const likers = await User.find({
+      _id: { $in: post.likes },
+      isSuspended: false,
+      isVerified: true,
+      blockedUsers: { $ne: req.user._id },
+    }).select('name username profileImage isPrivate');
+
+    const visible = likers.filter((u) => !blockedIds.has(String(u._id)));
+    const users = await decorateRelationUsers(visible, req.user._id, me.following);
+
+    return res.json({ success: true, data: { users, count: post.likes.length } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to load likes' });
+  }
+};
+
+// DELETE /api/posts/:id/comments/:commentId
+// Allowed for the comment's author, the post owner, or an administrator.
+const deleteComment = async (req, res) => {
+  try {
+    const { id, commentId } = req.params;
+    if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(commentId)) {
+      return res.status(400).json({ success: false, message: 'Invalid ID' });
+    }
+
+    const post = await Post.findById(id).select('user comments');
+    if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
+    const comment = post.comments.id(commentId);
+    if (!comment) return res.status(404).json({ success: false, message: 'Comment not found' });
+
+    const isCommentAuthor = sameId(comment.user, req.user._id);
+    const isPostOwner = sameId(post.user, req.user._id);
+    const isAdmin = req.user.role === 'admin';
+    if (!isCommentAuthor && !isPostOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'You can only delete your own comments' });
+    }
+
+    await Post.updateOne({ _id: post._id }, { $pull: { comments: { _id: comment._id } } });
+    await Notification.deleteMany({ type: 'comment', commentId: comment._id });
+
+    const updated = await Post.findById(post._id).select('comments');
+    return res.json({
+      success: true,
+      message: 'Comment deleted',
+      data: { commentId: comment._id, commentsCount: updated.comments.length },
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to delete comment' });
+  }
+};
+
 module.exports = {
+  updatePostCaption,
+  listPostLikes,
+  deleteComment,
   createPost,
   getFeed,
   getExplorePosts,

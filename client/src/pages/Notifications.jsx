@@ -8,6 +8,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from "../features/notifications/notificationsApi";
+import { acceptFollowRequest, rejectFollowRequest } from "../features/auth/relationshipApi";
 import { resolveMediaUrl } from "../utils/mediaUrl";
 
 const PAGE_SIZE = 15;
@@ -35,10 +36,22 @@ function describeNotification(notification) {
   if (notification.type === "comment") {
     return "commented on your post";
   }
+  if (notification.type === "follow_request") {
+    return "requested to follow you";
+  }
+  if (notification.type === "follow_request_accepted") {
+    return "accepted your follow request";
+  }
+  if (notification.type === "message") {
+    return "sent you a message";
+  }
   return "started following you";
 }
 
 function getDestination(notification) {
+  if (notification.type === "message") {
+    return "/messages";
+  }
   if ((notification.type === "like" || notification.type === "comment") && notification.post?._id) {
     return `/post/${notification.post._id}`;
   }
@@ -62,6 +75,7 @@ export default function Notifications() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const [requestBusyId, setRequestBusyId] = useState(null);
 
   const loadingMoreRef = useRef(false);
 
@@ -188,6 +202,45 @@ export default function Notifications() {
     }
   };
 
+  // Accept or reject a follow request from the feed. The row is removed as soon as the
+  // server confirms, and the unread badge is refreshed, so nothing stale stays on screen.
+  const handleRequestAction = async (notification, action) => {
+    if (!token || requestBusyId) return;
+    if (!notification.followRequestId) {
+      setNotifications((prev) => prev.filter((item) => item._id !== notification._id));
+      return;
+    }
+    setRequestBusyId(notification._id);
+    setActionError("");
+    try {
+      if (action === "accept") {
+        await acceptFollowRequest(token, notification.followRequestId);
+      } else {
+        await rejectFollowRequest(token, notification.followRequestId);
+      }
+      setNotifications((prev) => prev.filter((item) => item._id !== notification._id));
+      if (!notification.isRead) {
+        setUnreadCount((count) => Math.max(0, count - 1));
+      }
+      notifyBadgeSync();
+    } catch (err) {
+      if (err?.status === 401) {
+        logout();
+        return;
+      }
+      // 404 means the request was already accepted, rejected or cancelled elsewhere.
+      if (err?.status === 404) {
+        setNotifications((prev) => prev.filter((item) => item._id !== notification._id));
+        setActionError("That follow request was already handled.");
+        notifyBadgeSync();
+      } else {
+        setActionError(err?.message || "Could not update this follow request.");
+      }
+    } finally {
+      setRequestBusyId(null);
+    }
+  };
+
   const handleMarkAllRead = async () => {
     if (!token || markingAll || unreadCount === 0) return;
     setMarkingAll(true);
@@ -298,6 +351,62 @@ export default function Notifications() {
               const actorUsername = item.actor?.username || "unknown";
               const postThumb = item.post?.image ? resolveMediaUrl(item.post.image) : "";
 
+              if (item.type === "follow_request") {
+                const busy = requestBusyId === item._id;
+                return (
+                  <li
+                    key={item._id}
+                    className={`notification-item notification-request ${item.isRead ? "read" : "unread"}`}
+                  >
+                    <Link
+                      to={`/profile/${actorUsername}`}
+                      className="notification-avatar-link"
+                      aria-label={`View @${actorUsername}'s profile`}
+                    >
+                      <Avatar user={item.actor} size={44} />
+                    </Link>
+
+                    <div className="notification-body">
+                      <div className="notification-text">
+                        <Link to={`/profile/${actorUsername}`} className="notification-actor">
+                          {item.actor?.name || actorUsername}
+                        </Link>{" "}
+                        <span>requested to follow you</span>
+                      </div>
+                      <div className="notification-meta">
+                        <Link to={`/profile/${actorUsername}`} className="notification-actor-handle">
+                          @{actorUsername}
+                        </Link>
+                        <span className="notification-time">{formatNotificationTime(item.createdAt)}</span>
+                      </div>
+
+                      {item.followRequestId ? (
+                        <div className="request-actions">
+                          <button
+                            type="button"
+                            className="primary-button request-action"
+                            onClick={() => handleRequestAction(item, "accept")}
+                            disabled={busy}
+                          >
+                            {busy ? "Working…" : "Accept"}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-button request-action"
+                            onClick={() => handleRequestAction(item, "reject")}
+                            disabled={busy}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="notification-excerpt">This request is no longer pending.</p>
+                      )}
+                    </div>
+                  </li>
+                );
+              }
+
               return (
                 <li
                   key={item._id}
@@ -339,7 +448,11 @@ export default function Notifications() {
                           }
                         }}
                       >
-                        {item.type === "follow" ? "View profile" : "View post"}
+                        {item.type === "follow" || item.type === "follow_request_accepted"
+                          ? "View profile"
+                          : item.type === "message"
+                            ? "Open messages"
+                            : "View post"}
                       </Link>
                     </div>
                   </div>

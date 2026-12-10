@@ -44,6 +44,12 @@ const userSchema = new mongoose.Schema(
     followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     following: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    profileImageMeta: {
+      width: { type: Number, default: 0 },
+      height: { type: Number, default: 0 },
+      bytes: { type: Number, default: 0 },
+      format: { type: String, default: '' },
+    },
     postsCount: { type: Number, default: 0, min: 0 },
     isSuspended: { type: Boolean, default: false },
     suspendedReason: { type: String, default: '' },
@@ -63,6 +69,7 @@ userSchema.virtual('followingCount').get(function followingCount() {
 userSchema.index({ name: 'text', username: 'text', department: 'text' });
 userSchema.index({ isVerified: 1, isSuspended: 1, createdAt: -1 });
 userSchema.index({ createdAt: -1 });
+userSchema.index({ isPrivate: 1 });
 
 userSchema.pre('save', async function hashPassword() {
   if (!this.isModified('password')) return;

@@ -88,6 +88,7 @@ export default function App() {
         <Route path="/explore" element={<Explore />} />
         <Route path="/search" element={<Search />} />
         <Route path="/messages" element={<Messages />} />
+        <Route path="/messages/:conversationId" element={<Messages />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/create" element={<Create />} />
         <Route path="/profile" element={<Profile />} />

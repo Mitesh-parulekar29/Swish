@@ -144,7 +144,7 @@ describe('SWISH Phase 3 - Posts Management & Secure Image Upload (FR-03 & FR-11)
     const pngRes = await api('/api/posts', { method: 'POST', token: authorToken, body: pngForm });
     assert.equal(pngRes.status, 201);
     const firstPost = pngRes.body.data.post;
-    assert.ok(firstPost.image.startsWith('/uploads/posts/'));
+    assert.ok(/^https:\/\//.test(firstPost.image), 'post image must be a Cloudinary https URL');
     assert.equal(firstPost.image.includes('..'), false);
     assert.equal(firstPost.caption, 'Campus sunrise');
     createdPostFiles.add(path.basename(firstPost.image));

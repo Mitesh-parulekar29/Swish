@@ -113,3 +113,14 @@ export const reportPost = (token, id, { reason, description = "" }) =>
     method: "POST",
     body: JSON.stringify({ reason, description }),
   });
+
+export const updatePostCaption = (token, id, caption) =>
+  request(token, `/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ caption }),
+  });
+export const getPostLikes = (token, id) => request(token, `/${encodeURIComponent(id)}/likes`);
+export const deleteComment = (token, postId, commentId) =>
+  request(token, `/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: "DELETE",
+  });

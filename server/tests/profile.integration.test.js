@@ -238,7 +238,7 @@ describe('SWISH Phase 2 Stage 1 - Profile Management (FR-02)', () => {
     });
     assert.equal(uploadRes.status, 200);
     const firstUrl = uploadRes.body.data.profileImage;
-    assert.ok(firstUrl.startsWith('/uploads/avatars/'));
+    assert.ok(/^https:\/\//.test(firstUrl), 'avatar must be a Cloudinary https URL');
     const firstFile = path.basename(firstUrl);
     createdAvatarFiles.add(firstFile);
 
@@ -256,7 +256,7 @@ describe('SWISH Phase 2 Stage 1 - Profile Management (FR-02)', () => {
     });
     assert.equal(replaceRes.status, 200);
     const secondUrl = replaceRes.body.data.profileImage;
-    assert.ok(secondUrl.startsWith('/uploads/avatars/'));
+    assert.ok(/^https:\/\//.test(secondUrl), 'avatar must be a Cloudinary https URL');
     const secondFile = path.basename(secondUrl);
     createdAvatarFiles.add(secondFile);
     assert.equal(fs.existsSync(path.join(AVATARS_UPLOAD_DIR, firstFile)), false);

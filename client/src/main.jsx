@@ -6,6 +6,10 @@ import { AuthProvider } from "./features/auth/AuthContext.jsx";
 
 import "./index.css";
 import "./App.css";
+import "./styles/theme-dark.css";
+import { applyTheme, getStoredTheme } from "./utils/theme";
+
+applyTheme(getStoredTheme());
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

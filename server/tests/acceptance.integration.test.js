@@ -257,7 +257,7 @@ describe('SWISH Phase 10 - End-to-End Acceptance & Server Resilience Suite (AC-0
     });
     assert.equal(createRes.status, 201);
     const createdPost = createRes.body.data.post;
-    assert.ok(createdPost.image.startsWith('/uploads/posts/'));
+    assert.ok(/^https:\/\//.test(createdPost.image), 'post image must be a Cloudinary https URL');
     createdPostFiles.add(createdPost.image);
 
     const feedRes = await api('/api/posts/feed', { token: bobToken });

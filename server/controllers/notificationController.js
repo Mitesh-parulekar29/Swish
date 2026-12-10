@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const Post = require('../models/Post');
+const FollowRequest = require('../models/FollowRequest');
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
@@ -68,6 +69,13 @@ async function buildEligibleNotificationFilter(currentUser) {
     Notification.distinct('post', { recipient: currentUser._id, post: { $ne: null } }),
   ]);
 
+  // A follow_request notification is only actionable while its request is still pending.
+  // Requests that were accepted, rejected or cancelled drop out of the feed and the badge.
+  const pendingRequesterIds = await FollowRequest.find({
+    target: currentUser._id,
+    status: 'pending',
+  }).distinct('requester');
+
   const [eligibleActors, existingPosts] = await Promise.all([
     distinctActorIds.length > 0
       ? User.find({
@@ -91,10 +99,37 @@ async function buildEligibleNotificationFilter(currentUser) {
     recipient: currentUser._id,
     actor: { $in: eligibleActorIds },
     $or: [
-      { type: 'follow' },
+      { type: { $in: ['follow', 'follow_request_accepted'] } },
+      { type: 'follow_request', actor: { $in: pendingRequesterIds } },
       { type: { $in: ['like', 'comment'] }, post: { $in: existingPostIds } },
     ],
   };
+}
+
+/**
+ * Adds the pending FollowRequest id to each follow_request notification so the client can
+ * accept or reject it directly from the feed.
+ */
+async function attachFollowRequestIds(items, viewerId) {
+  const requesterIds = items
+    .filter((n) => n.type === 'follow_request' && n.actor)
+    .map((n) => n.actor._id);
+  if (requesterIds.length === 0) return items;
+
+  const pending = await FollowRequest.find({
+    target: viewerId,
+    requester: { $in: requesterIds },
+    status: 'pending',
+  })
+    .select('_id requester')
+    .lean();
+  const requestByRequester = new Map(pending.map((r) => [String(r.requester), String(r._id)]));
+
+  return items.map((n) =>
+    n.type === 'follow_request'
+      ? { ...n, followRequestId: requestByRequester.get(String(n.actor?._id)) || null }
+      : n
+  );
 }
 
 /**
@@ -144,10 +179,12 @@ const listNotifications = async (req, res) => {
       Notification.countDocuments({ ...baseFilter, isRead: false }),
     ]);
 
+    const serialized = await attachFollowRequestIds(notifications.map(serializeNotification), req.user._id);
+
     return res.json({
       success: true,
       data: {
-        notifications: notifications.map(serializeNotification),
+        notifications: serialized,
         unreadCount,
         pagination: {
           page,

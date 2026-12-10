@@ -109,7 +109,20 @@ async function createNotificationSafe({
   }
 }
 
+/** Removes a pending notification (e.g. a follow request that was cancelled or answered). Never throws. */
+async function removeNotificationSafe({ recipientId, actorId, type }) {
+  try {
+    if (!mongoose.isValidObjectId(recipientId) || !mongoose.isValidObjectId(actorId)) return null;
+    await Notification.deleteMany({ recipient: recipientId, actor: actorId, type });
+    return true;
+  } catch (error) {
+    console.error('Notification removal error (isolated):', error.message);
+    return null;
+  }
+}
+
 module.exports = {
   NOTIFICATION_TYPES,
   createNotificationSafe,
+  removeNotificationSafe,
 };

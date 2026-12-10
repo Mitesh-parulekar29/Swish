@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Report = require('../models/Report');
 const Notification = require('../models/Notification');
 const { POSTS_UPLOAD_DIR, removeLocalFileIfSafe } = require('../middleware/uploadMiddleware');
+const { deleteImageByPublicId } = require('../services/cloudinaryService');
 
 /**
  * Deletes a post document, decrements its author's postsCount safely, removes
@@ -9,6 +10,7 @@ const { POSTS_UPLOAD_DIR, removeLocalFileIfSafe } = require('../middleware/uploa
  */
 async function deletePostWithCleanup(post, { reviewedBy = null, moderationNotes = '' } = {}) {
   const imagePath = post.image;
+  const imagePublicId = post.imagePublicId;
   const authorId = post.user;
   const postId = post._id;
 
@@ -18,6 +20,7 @@ async function deletePostWithCleanup(post, { reviewedBy = null, moderationNotes 
     { $inc: { postsCount: -1 } }
   );
   removeLocalFileIfSafe(imagePath, '/uploads/posts/', POSTS_UPLOAD_DIR);
+  if (imagePublicId) await deleteImageByPublicId(imagePublicId);
 
   const [reportUpdate] = await Promise.all([
     Report.updateMany(

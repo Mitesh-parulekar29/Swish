@@ -11,6 +11,7 @@ const adminRoutes = require('./routes/adminRoutes');
 const postRoutes = require('./routes/postRoutes');
 const userRoutes = require('./routes/userRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const messageRoutes = require('./routes/messageRoutes');
 
 const app = express();
 
@@ -68,7 +69,7 @@ app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 // General API rate limit
 app.use('/api', apiLimiter);
 
-// Serve locally uploaded files (development storage)
+// Legacy locally stored files (pre-Cloudinary). New uploads are served from Cloudinary.
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // Health check route to confirm the server is running.
@@ -94,6 +95,9 @@ app.use('/api/users', userRoutes);
 // Notifications API
 app.use('/api/notifications', notificationRoutes);
 
+// Direct messages API
+app.use('/api/messages', messageRoutes);
+
 // Fallback for unknown routes
 app.use((req, res) => {
   res.status(404).json({
@@ -116,6 +120,14 @@ app.use((err, req, res, next) => {
       success: false,
       message: 'Cross-origin request denied by CORS policy',
     });
+  }
+
+  if (err && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ success: false, message: 'Image must be 5 MB or smaller' });
+  }
+
+  if (err && err.code === 'CLOUDINARY_NOT_CONFIGURED') {
+    return res.status(503).json({ success: false, message: 'Image uploads are temporarily unavailable' });
   }
 
   if (err && (err.name === 'CastError' || err.name === 'ValidationError')) {
