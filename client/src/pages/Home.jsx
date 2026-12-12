@@ -1,34 +1,114 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../features/auth/AuthContext";
+import { useAuth } from "../features/auth/authContext";
 import { getFeed } from "../features/posts/postsApi";
 import { getSuggestions } from "../features/auth/usersApi";
 import PostCard from "../components/PostCard";
 import Avatar from "../components/Avatar";
 import SocialIcon from "../components/SocialIcon";
 
+const FEED_PAGE_SIZE = 10;
+
+function mergeUniquePosts(existing, incoming) {
+  const seen = new Set(existing.map((item) => item.id));
+  const next = incoming.filter((item) => !seen.has(item.id));
+  return [...existing, ...next];
+}
+
 export default function Home() {
-  const { token, user } = useAuth();
-  const [feedScope, setFeedScope] = useState("following"); // 'following' | 'all'
+  const { token, user, logout } = useAuth();
   const [posts, setPosts] = useState([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [error, setError] = useState("");
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const loadingMoreRef = useRef(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!token) return undefined;
     let active = true;
-    getSuggestions(token)
-      .then((suggested) => {
-        if (active) setSuggestions(suggested?.data?.users || []);
+
+    Promise.all([
+      getFeed(token, { page: 1, limit: FEED_PAGE_SIZE }),
+      getSuggestions(token).catch(() => ({ data: { users: [] } })),
+    ])
+      .then(([feed, suggested]) => {
+        if (!active) return;
+        setPosts(feed.data.posts || []);
+        setPage(feed.data.pagination?.page || 1);
+        setHasMore(Boolean(feed.data.pagination?.hasMore));
+        setSuggestions(suggested.data?.users || []);
+        setError("");
+        setLoadMoreError("");
       })
-      .catch(() => {
-        if (active) setSuggestions([]);
+      .catch((err) => {
+        if (!active) return;
+        if (err?.status === 401) {
+          logout();
+          return;
+        }
+        setPosts([]);
+        setHasMore(false);
+        setError(err?.message || "Failed to load your feed.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
+
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, logout, reloadKey]);
+
+  async function handleLoadMore() {
+    if (loading || loadingMore || !hasMore || loadingMoreRef.current) return;
+
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError("");
+
+    const nextPage = page + 1;
+    try {
+      const feed = await getFeed(token, { page: nextPage, limit: FEED_PAGE_SIZE });
+      if (!mountedRef.current) return;
+      const incoming = feed.data.posts || [];
+      setPosts((prev) => mergeUniquePosts(prev, incoming));
+      setPage(feed.data.pagination?.page || nextPage);
+      setHasMore(Boolean(feed.data.pagination?.hasMore));
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (err?.status === 401) {
+        logout();
+        return;
+      }
+      setLoadMoreError(err?.message || "Failed to load more posts.");
+    } finally {
+      loadingMoreRef.current = false;
+      if (mountedRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  function handleRetryInitial() {
+    setLoading(true);
+    setError("");
+    setLoadMoreError("");
+    setReloadKey((k) => k + 1);
+  }
 
   useEffect(() => {
     let active = true;
@@ -55,87 +135,65 @@ export default function Home() {
   return (
     <div className="home-layout">
       <section className="feed-column">
-        {/* Feed Scope Tabs */}
-        <div style={{ display: "flex", borderBottom: "1px solid var(--line)", marginBottom: 20, gap: 20 }}>
-          <button
-            onClick={() => setFeedScope("following")}
-            style={{
-              background: "none",
-              border: "none",
-              borderBottom: feedScope === "following" ? "2px solid var(--text)" : "2px solid transparent",
-              padding: "10px 4px",
-              fontWeight: feedScope === "following" ? 700 : 500,
-              color: feedScope === "following" ? "var(--text)" : "var(--muted)",
-              cursor: "pointer",
-              fontSize: 14,
-            }}
-          >
-            Following
-          </button>
-          <button
-            onClick={() => setFeedScope("all")}
-            style={{
-              background: "none",
-              border: "none",
-              borderBottom: feedScope === "all" ? "2px solid var(--text)" : "2px solid transparent",
-              padding: "10px 4px",
-              fontWeight: feedScope === "all" ? 700 : 500,
-              color: feedScope === "all" ? "var(--text)" : "var(--muted)",
-              cursor: "pointer",
-              fontSize: 14,
-            }}
-          >
-            Campus Feed
-          </button>
-        </div>
-
         {loading ? (
-          <div className="page-loading">Loading feed…</div>
+          <div className="page-loading">Loading your feed…</div>
         ) : error ? (
           <div className="feed-empty">
-            <div className="empty-icon">
-              <SocialIcon name="home" size={34} />
-            </div>
-            <h1>Couldn’t load feed</h1>
+            <h1>Unable to load feed</h1>
             <p>{error}</p>
-            <button className="primary-button" type="button" onClick={() => setReloadKey((key) => key + 1)}>
-              Try again
+            <button type="button" className="primary-button" onClick={handleRetryInitial}>
+              Retry
             </button>
           </div>
         ) : posts.length ? (
-          posts.map((post) => (
-            <PostCard
-              key={post.id || post._id}
-              post={post}
-              onChange={(id) =>
-                setPosts((items) => items.filter((p) => (p.id || p._id) !== id))
-              }
-            />
-          ))
+          <>
+            {posts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                onChange={(id) => setPosts((items) => items.filter((p) => p.id !== id))}
+              />
+            ))}
+
+            {loadMoreError && (
+              <div className="feed-inline-error" role="alert">
+                <span>{loadMoreError}</span>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={loadingMore}
+                  onClick={handleLoadMore}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {hasMore ? (
+              <div className="feed-load-more">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={loadingMore}
+                  onClick={handleLoadMore}
+                >
+                  {loadingMore ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            ) : (
+              <p className="feed-end-note">You're all caught up.</p>
+            )}
+          </>
         ) : (
           <div className="feed-empty">
             <div className="empty-icon">
               <SocialIcon name="home" size={34} />
             </div>
             <h1>Your feed is empty</h1>
-            <p>
-              {feedScope === "following"
-                ? "Posts from people you follow will appear here. Switch to Campus Feed or find people!"
-                : "No posts found on campus yet. Be the first to share!"}
-            </p>
-            <div style={{ display: "flex", gap: 10 }}>
-              {feedScope === "following" && (
-                <button
-                  className="secondary-button"
-                  onClick={() => setFeedScope("all")}
-                >
-                  Explore Campus Feed
-                </button>
-              )}
-              <Link className="primary-button" to="/create">
-                Create Post
-              </Link>
-            </div>
+            <p>Posts from people you follow will appear here.</p>
+            <Link className="primary-button" to="/search">
+              Find people
+            </Link>
           </div>
         )}
       </section>
@@ -158,7 +216,7 @@ export default function Home() {
                 <Link
                   to={`/profile/${person.username}`}
                   className="account-row suggestion"
-                  key={person.id || person._id}
+                  key={person.id}
                 >
                   <Avatar user={person} size={38} />
                   <div>

@@ -3,6 +3,8 @@ server/node_modules/
 /dist
 .env
 server/.env
+client/.env
+client/.env.local
 
 # Local image uploads (do not commit user-uploaded files)
 server/uploads/

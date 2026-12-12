@@ -1,21 +1,22 @@
-import { useState, useRef } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Avatar from "./Avatar";
 import SocialIcon from "./SocialIcon";
-import {
-  addComment,
-  deleteComment,
-  deletePost,
-  getPostLikes,
-  mediaUrl,
-  toggleLike,
-  toggleCommentLike,
-} from "../features/posts/postsApi";
-import { useAuth } from "../features/auth/AuthContext";
-import { useToast } from "../features/toast/ToastContext";
+import { resolveMediaUrl } from "../utils/mediaUrl";
+import { addComment, deletePost, reportPost, toggleLike } from "../features/posts/postsApi";
+import { useAuth } from "../features/auth/authContext";
+
+const REPORT_REASONS = [
+  ["spam", "Spam"],
+  ["harassment", "Harassment"],
+  ["inappropriate_content", "Inappropriate content"],
+  ["misinformation", "Misinformation"],
+  ["hate_speech", "Hate speech"],
+  ["other", "Other"],
+];
 
 function timeAgo(value) {
-  if (!value) return "just now";
+  if (!value) return "";
   const diff = Math.max(1, Date.now() - new Date(value).getTime());
   const mins = Math.floor(diff / 60000);
   if (mins < 60) return `${mins}m`;
@@ -25,144 +26,236 @@ function timeAgo(value) {
   return `${days}d`;
 }
 
-/** A single comment row (works for both top-level and reply) */
-function CommentRow({
-  comment,
-  postId,
-  currentUser,
-  token,
-  isReply = false,
-  onReply,
-  onDelete,
-  onLikeToggle,
-}) {
-  const [liking, setLiking] = useState(false);
-  const commentUser = comment.user;
-  const isOwn =
-    currentUser?.username === commentUser?.username ||
-    currentUser?.id === (commentUser?.id || commentUser?._id) ||
-    currentUser?._id === (commentUser?.id || commentUser?._id);
+export default function PostCard({ post, onChange, showComments = false }) {
+  const { token, user, logout } = useAuth();
+  const [liked, setLiked] = useState(Boolean(post.isLiked));
+  const [likes, setLikes] = useState(post.likesCount || 0);
+  const [comment, setComment] = useState("");
+  const [comments, setComments] = useState(() =>
+    Array.isArray(post.comments) ? post.comments : []
+  );
+  const [commentsCount, setCommentsCount] = useState(post.commentsCount || 0);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
 
-  const handleLike = async () => {
-    if (liking) return;
-    setLiking(true);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("spam");
+  const [reportDescription, setReportDescription] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportSuccess, setReportSuccess] = useState("");
+
+  const likeRef = useRef(false);
+  const commentRef = useRef(false);
+  const deleteRef = useRef(false);
+  const reportRef = useRef(false);
+
+  const isOwnPost = user?.username === post.user?.username;
+
+  const like = async () => {
+    if (likeRef.current) return;
+    likeRef.current = true;
+    setLikeBusy(true);
+    setActionError("");
     try {
-      const res = await toggleCommentLike(token, postId, comment._id);
-      if (res?.data) {
-        onLikeToggle(comment._id, res.data.liked, res.data.likesCount);
+      const result = await toggleLike(token, post.id);
+      setLiked(Boolean(result.data.liked));
+      setLikes(result.data.likesCount);
+    } catch (err) {
+      if (err?.status === 401) {
+        logout();
+        return;
       }
-    } catch {
-      // silent
+      setActionError(err.message || "Failed to update like.");
     } finally {
-      setLiking(false);
+      likeRef.current = false;
+      setLikeBusy(false);
+    }
+  };
+
+  const commentSubmit = async (e) => {
+    e.preventDefault();
+    if (commentRef.current) return;
+
+    const trimmed = comment.trim();
+    if (!trimmed) {
+      setActionError("Comment cannot be empty.");
+      return;
+    }
+    if (trimmed.length > 1000) {
+      setActionError("Comment must be 1000 characters or fewer.");
+      return;
+    }
+
+    commentRef.current = true;
+    setCommentBusy(true);
+    setActionError("");
+    try {
+      const result = await addComment(token, post.id, trimmed);
+      setCommentsCount(result.data.commentsCount);
+      if (result.data.comment) {
+        setComments((prev) => {
+          const exists = prev.some((c) => c.id === result.data.comment.id);
+          return exists ? prev : [...prev, result.data.comment];
+        });
+      }
+      setComment("");
+    } catch (err) {
+      if (err?.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(err.message || "Failed to add comment.");
+    } finally {
+      commentRef.current = false;
+      setCommentBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (deleteRef.current || !window.confirm("Delete this post?")) return;
+    deleteRef.current = true;
+    setDeleteBusy(true);
+    setActionError("");
+    try {
+      await deletePost(token, post.id);
+      onChange?.(post.id);
+    } catch (err) {
+      if (err?.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(err.message || "Failed to delete post.");
+    } finally {
+      deleteRef.current = false;
+      setDeleteBusy(false);
+    }
+  };
+
+  const submitReport = async (e) => {
+    e.preventDefault();
+    if (reportRef.current) return;
+
+    if (reportDescription.trim().length > 500) {
+      setActionError("Report description must be 500 characters or fewer.");
+      return;
+    }
+
+    reportRef.current = true;
+    setReportBusy(true);
+    setActionError("");
+    setReportSuccess("");
+
+    try {
+      const result = await reportPost(token, post.id, {
+        reason: reportReason,
+        description: reportDescription.trim(),
+      });
+      setReportSuccess(result.message || "Report submitted for administrator review.");
+      setReportOpen(false);
+      setReportDescription("");
+    } catch (err) {
+      if (err?.status === 401) {
+        logout();
+        return;
+      }
+      setActionError(err.message || "Failed to submit report.");
+    } finally {
+      reportRef.current = false;
+      setReportBusy(false);
     }
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "flex-start",
-        fontSize: 13,
-        padding: "4px 0",
-        paddingLeft: isReply ? 36 : 0,
-      }}
-    >
-      {/* Left: avatar + body */}
-      <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flex: 1, minWidth: 0 }}>
-        <Link to={`/profile/${commentUser?.username}`} style={{ flexShrink: 0 }} tabIndex={-1}>
-          <Avatar user={commentUser} size={isReply ? 24 : 28} />
-        </Link>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Link
-            to={`/profile/${commentUser?.username}`}
-            style={{ color: "inherit", textDecoration: "none", fontWeight: 700, marginRight: 6 }}
-          >
-            {commentUser?.username || "member"}
-          </Link>
-          <span style={{ wordBreak: "break-word" }}>{comment.text}</span>
-
-          {/* Actions row */}
-          <div style={{ display: "flex", gap: 10, marginTop: 3, alignItems: "center" }}>
-            <span style={{ color: "var(--muted)", fontSize: 11 }}>{timeAgo(comment.createdAt)}</span>
-
-            {/* Like button */}
-            <button
-              onClick={handleLike}
-              disabled={liking}
-              style={{
-                background: "none",
-                border: "none",
-                padding: 0,
-                color: comment.isLiked ? "#e11d48" : "var(--muted)",
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: liking ? "default" : "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: 3,
-              }}
-              aria-label={comment.isLiked ? "Unlike" : "Like"}
-            >
-              <svg
-                width={11}
-                height={11}
-                viewBox="0 0 24 24"
-                fill={comment.isLiked ? "currentColor" : "none"}
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M20.8 8.8c0 5.2-8.8 11-8.8 11S3.2 14 3.2 8.8A4.8 4.8 0 0 1 12 6.1a4.8 4.8 0 0 1 8.8 2.7Z" />
-              </svg>
-              {comment.likesCount > 0 && (
-                <span>{comment.likesCount}</span>
-              )}
-            </button>
-
-            {/* Reply button */}
-            <button
-              onClick={() => onReply(commentUser?.username, comment._id, comment.parentId)}
-              style={{
-                background: "none",
-                border: "none",
-                padding: 0,
-                color: "var(--muted)",
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              Reply
-            </button>
+    <article className="post-card">
+      <div className="post-header">
+        <Link to={`/profile/${post.user.username}`} className="user-inline">
+          <Avatar user={post.user} size={42} />
+          <div>
+            <strong>{post.user.username}</strong>
+            <span>{timeAgo(post.createdAt)}</span>
           </div>
+        </Link>
+        <div className="button-row">
+          {isOwnPost ? (
+            <button
+              type="button"
+              className="icon-button"
+              onClick={remove}
+              disabled={deleteBusy}
+              title="Delete post"
+              aria-label="Delete post"
+            >
+              •••
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="post-report-trigger"
+              onClick={() => {
+                setReportOpen((prev) => !prev);
+                setActionError("");
+                setReportSuccess("");
+              }}
+            >
+              {reportOpen ? "Cancel" : "Report"}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Right: delete */}
-      {isOwn && (
-        <button
-          onClick={() => onDelete(comment._id)}
-          style={{
-            border: "none",
-            background: "none",
-            color: "var(--muted)",
-            cursor: "pointer",
-            fontSize: 12,
-            padding: "0 4px",
-            flexShrink: 0,
-          }}
-          title="Delete"
-          aria-label="Delete comment"
-        >
-          ✕
-        </button>
+      {reportOpen && !isOwnPost && (
+        <form className="post-report-panel" onSubmit={submitReport}>
+          <label>
+            Report reason
+            <select
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              disabled={reportBusy}
+            >
+              {REPORT_REASONS.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Details (optional)
+            <textarea
+              value={reportDescription}
+              onChange={(e) => setReportDescription(e.target.value)}
+              placeholder="Briefly describe the issue…"
+              maxLength={500}
+              rows={2}
+              disabled={reportBusy}
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit" className="primary-button" disabled={reportBusy}>
+              {reportBusy ? "Submitting…" : "Submit report"}
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={reportBusy}
+              onClick={() => setReportOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
-    </div>
-  );
-}
+
+      {post.image && (
+        <img
+          className="post-image"
+          src={resolveMediaUrl(post.image)}
+          alt={post.caption || `Post by @${post.user?.username || "campus member"}`}
+          loading={showComments ? "eager" : "lazy"}
+          decoding="async"
+          onDoubleClick={like}
+        />
+      )}
 
 export default function PostCard({ post, onChange }) {
   const { token, user } = useAuth();
@@ -397,183 +490,85 @@ export default function PostCard({ post, onChange }) {
       <div className="post-actions">
         <button
           className={`icon-button ${liked ? "liked" : ""}`}
-          onClick={likePost}
-          aria-label="Like"
-          style={{ color: liked ? "#e11d48" : "inherit" }}
+          onClick={like}
+          disabled={likeBusy}
+          aria-label={liked ? "Unlike" : "Like"}
         >
           <SocialIcon name="heart" />
         </button>
-        <button
-          className="icon-button"
-          onClick={() => setShowComments((prev) => !prev)}
-          aria-label="Toggle comments"
-        >
+        <Link to={`/post/${post.id}`} className="icon-button" aria-label="Comment">
           <SocialIcon name="message" />
-        </button>
+        </Link>
         <span className="action-spacer" />
         <span className="post-time">{timeAgo(post.createdAt)}</span>
       </div>
 
-      {/* ── Likes count (opens likers modal) ── */}
       <div className="post-meta">
-        <button
-          onClick={handleOpenLikers}
-          disabled={likes === 0}
-          style={{
-            background: "none",
-            border: "none",
-            padding: 0,
-            font: "inherit",
-            cursor: likes > 0 ? "pointer" : "default",
-            fontWeight: 700,
-            color: "var(--text)",
-          }}
-        >
+        <strong>
           {likes} {likes === 1 ? "like" : "likes"}
-        </button>
+        </strong>
       </div>
-
-      {/* ── Caption ── */}
       {post.caption && (
         <p className="post-caption">
-          <Link
-            to={`/profile/${post.user?.username}`}
-            style={{ color: "inherit", textDecoration: "none", fontWeight: 700 }}
-          >
-            {post.user?.username}{" "}
-          </Link>
-          {renderCaption(post.caption)}
+          <strong>{post.user.username}</strong> {post.caption}
         </p>
       )}
-
-      {/* ── View / hide comments toggle ── */}
-      {commentsCount > 0 && (
-        <button
-          className="comments-link"
-          onClick={() => setShowComments((prev) => !prev)}
-          style={{ cursor: "pointer", marginTop: 4, display: "block" }}
-        >
-          {showComments ? "Hide comments" : `View all ${commentsCount} comment${commentsCount !== 1 ? "s" : ""}`}
-        </button>
+      {!showComments && commentsCount > 0 && (
+        <Link to={`/post/${post.id}`} className="comments-link">
+          View all {commentsCount} {commentsCount === 1 ? "comment" : "comments"}
+        </Link>
       )}
 
-      {/* ── Comments thread ── */}
       {showComments && (
-        <div
-          className="inline-comments-list"
-          style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 2 }}
-        >
-          {topLevel.length === 0 ? (
-            <p style={{ color: "var(--muted)", fontSize: 13, margin: 0 }}>
-              No comments yet. Be the first!
-            </p>
+        <div className="post-comments-section">
+          <p className="comments-heading">
+            {commentsCount} {commentsCount === 1 ? "comment" : "comments"}
+          </p>
+          {comments.length > 0 ? (
+            <ul className="post-comments-list">
+              {comments.map((item) => (
+                <li className="post-comment-item" key={item.id}>
+                  {item.user ? (
+                    <Link to={`/profile/${item.user.username}`} className="comment-author-link">
+                      <Avatar user={item.user} size={28} />
+                      <strong>{item.user.username}</strong>
+                    </Link>
+                  ) : (
+                    <strong>campus_member</strong>
+                  )}
+                  <span className="comment-text">{item.text}</span>
+                  {item.createdAt && <span className="comment-time">{timeAgo(item.createdAt)}</span>}
+                </li>
+              ))}
+            </ul>
           ) : (
-            topLevel.map((c) => (
-              <div key={c._id || c.id}>
-                {/* Top-level comment */}
-                <CommentRow
-                  comment={c}
-                  postId={post.id || post._id}
-                  currentUser={user}
-                  token={token}
-                  isReply={false}
-                  onReply={handleReplyClick}
-                  onDelete={handleDeleteComment}
-                  onLikeToggle={handleCommentLikeToggle}
-                />
-
-                {/* Replies under this comment */}
-                {repliesFor(c._id || c.id).map((reply) => (
-                  <CommentRow
-                    key={reply._id || reply.id}
-                    comment={reply}
-                    postId={post.id || post._id}
-                    currentUser={user}
-                    token={token}
-                    isReply={true}
-                    onReply={handleReplyClick}
-                    onDelete={handleDeleteComment}
-                    onLikeToggle={handleCommentLikeToggle}
-                  />
-                ))}
-              </div>
-            ))
+            <p className="comment-empty">No comments yet. Be the first to comment.</p>
           )}
         </div>
       )}
 
-      {/* ── Comment submission error ── */}
-      {commentError && (
-        <p style={{ color: "#c00", fontSize: 12, margin: "6px 0 0" }}>{commentError}</p>
+      {reportSuccess && <p className="form-success">{reportSuccess}</p>}
+      {actionError && (
+        <p className="form-error" role="alert">
+          {actionError}
+        </p>
       )}
-
-      {/* ── Reply banner ── */}
-      {replyTarget && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            fontSize: 12,
-            color: "var(--muted)",
-            padding: "6px 0 0",
-          }}
-        >
-          <span>
-            Replying to{" "}
-            <strong style={{ color: "var(--text)" }}>@{replyTarget.replyToUsername}</strong>
-          </span>
-          <button
-            onClick={cancelReply}
-            style={{
-              border: "none",
-              background: "none",
-              color: "var(--muted)",
-              cursor: "pointer",
-              fontSize: 12,
-              padding: 0,
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {/* ── Comment/reply input ── */}
-      <form
-        className="comment-form"
-        onSubmit={handleSubmit}
-        style={{ display: "flex", alignItems: "center", gap: 6 }}
-      >
+      <form className="comment-form" onSubmit={commentSubmit}>
         <input
-          ref={inputRef}
-          value={commentText}
-          onChange={(e) => {
-            setCommentText(e.target.value);
-            if (commentError) setCommentError("");
-          }}
-          placeholder={replyTarget ? `Reply to @${replyTarget.replyToUsername}…` : "Add a comment…"}
-          disabled={submitting}
-          style={{ flex: 1 }}
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          placeholder="Add a comment…"
+          maxLength={1000}
+          disabled={commentBusy}
+          aria-label="Add a comment"
         />
-        {commentText.trim() && (
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{
-              border: "none",
-              background: "none",
-              color: "#2563eb",
-              fontWeight: 700,
-              fontSize: 13,
-              cursor: submitting ? "default" : "pointer",
-              padding: "0 4px",
-              flexShrink: 0,
-            }}
-          >
-            {submitting ? "…" : "Post"}
-          </button>
-        )}
+        <button
+          type="submit"
+          className="comment-submit-button"
+          disabled={commentBusy || !comment.trim()}
+        >
+          {commentBusy ? "Posting…" : "Post"}
+        </button>
       </form>
 
       {/* ── Likers modal ── */}

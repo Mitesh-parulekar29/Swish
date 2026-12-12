@@ -1,12 +1,19 @@
 const express = require('express');
-const authMiddleware = require('../middleware/authMiddleware');
-const { getNotifications, markAllRead, getUnreadCount } = require('../controllers/notificationController');
+const {
+  listNotifications,
+  getUnreadCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+} = require('../controllers/notificationController');
+const { authMiddleware } = require('../middleware/authMiddleware');
 
 const router = express.Router();
+
 router.use(authMiddleware);
 
-router.get('/', getNotifications);
+router.get('/', listNotifications);
 router.get('/unread-count', getUnreadCount);
-router.post('/read-all', markAllRead);
+router.patch('/read-all', markAllNotificationsRead);
+router.patch('/:id/read', markNotificationRead);
 
 module.exports = router;

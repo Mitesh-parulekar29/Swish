@@ -1,12 +1,25 @@
 const express = require('express');
-const { register, login, getMe, changePassword } = require('../controllers/authController');
+const {
+  getVerificationConfig,
+  register,
+  login,
+  logout,
+  getMe,
+} = require('../controllers/authController');
 const authMiddleware = require('../middleware/authMiddleware');
-const { authLimiter } = require('../middleware/securityMiddleware');
+const { authenticateAllowUnverified } = authMiddleware;
+const { authLimiter } = require('../middleware/rateLimiters');
+const {
+  validateRegisterInput,
+  validateLoginInput,
+} = require('../middleware/validateAuth');
 
 const router = express.Router();
 
-router.post('/register', authLimiter, register);
-router.post('/login', authLimiter, login);
+router.get('/verification-config', getVerificationConfig);
+router.post('/register', authLimiter, validateRegisterInput, register);
+router.post('/login', authLimiter, validateLoginInput, login);
+router.post('/logout', authenticateAllowUnverified, logout);
 router.get('/me', authMiddleware, getMe);
 router.put('/change-password', authLimiter, authMiddleware, changePassword);
 
