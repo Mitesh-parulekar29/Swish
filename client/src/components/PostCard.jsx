@@ -257,6 +257,236 @@ export default function PostCard({ post, onChange, showComments = false }) {
         />
       )}
 
+export default function PostCard({ post, onChange }) {
+  const { token, user } = useAuth();
+  const toast = useToast();
+  const [liked, setLiked] = useState(post.isLiked);
+  const [likes, setLikes] = useState(post.likesCount || 0);
+
+  // All comments (top-level + replies) as a flat list keyed by _id
+  const [comments, setComments] = useState(post.comments || []);
+  const [commentsCount, setCommentsCount] = useState(
+    post.commentsCount ||
+      (post.comments ? post.comments.filter((c) => !c.parentId).length : 0)
+  );
+  const [showComments, setShowComments] = useState(false);
+
+  // Reply state: { parentId: string, replyToUsername: string } | null
+  const [replyTarget, setReplyTarget] = useState(null);
+
+  const [commentText, setCommentText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [commentError, setCommentError] = useState("");
+
+  const [showLikersModal, setShowLikersModal] = useState(false);
+  const [likersList, setLikersList] = useState([]);
+  const [loadingLikers, setLoadingLikers] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const inputRef = useRef(null);
+
+  /* ---- Post like ---- */
+  const likePost = async () => {
+    if (busy) return;
+    setBusy(true);
+    const nextLiked = !liked;
+    setLiked(nextLiked);
+    setLikes((prev) => (nextLiked ? prev + 1 : Math.max(0, prev - 1)));
+    try {
+      const result = await toggleLike(token, post.id || post._id);
+      if (result?.data) {
+        setLiked(result.data.liked);
+        setLikes(result.data.likesCount);
+      }
+    } catch {
+      setLiked(liked);
+      setLikes(likes);
+      toast.error("Could not update your like. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* ---- Likers modal ---- */
+  const handleOpenLikers = async () => {
+    setShowLikersModal(true);
+    setLoadingLikers(true);
+    try {
+      const res = await getPostLikes(token, post.id || post._id);
+      setLikersList(res?.data?.users || []);
+    } catch {
+      setLikersList([]);
+      toast.error("Could not load likes.");
+    } finally {
+      setLoadingLikers(false);
+    }
+  };
+
+  /* ---- Comment like toggle (callback from CommentRow) ---- */
+  const handleCommentLikeToggle = (commentId, liked, likesCount) => {
+    setComments((prev) =>
+      prev.map((c) =>
+        (c._id || c.id) === commentId ? { ...c, isLiked: liked, likesCount } : c
+      )
+    );
+  };
+
+  /* ---- Reply click: set reply target and focus input ---- */
+  const handleReplyClick = (username, commentId, commentParentId) => {
+    // Always attach to the top-level parent (Instagram style: replies are flat under one thread)
+    const effectiveParentId = commentParentId || commentId;
+    setReplyTarget({ parentId: effectiveParentId, replyToUsername: username });
+    setCommentText(`@${username} `);
+    setShowComments(true);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  /* ---- Cancel reply ---- */
+  const cancelReply = () => {
+    setReplyTarget(null);
+    setCommentText("");
+  };
+
+  /* ---- Submit comment or reply ---- */
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!commentText.trim() || submitting) return;
+    setSubmitting(true);
+    setCommentError("");
+    const textToSend = commentText.trim();
+    setCommentText("");
+    const parentId = replyTarget?.parentId || null;
+    setReplyTarget(null);
+
+    try {
+      const result = await addComment(token, post.id || post._id, textToSend, parentId);
+      if (result?.data) {
+        if (result.data.commentsCount !== undefined) {
+          setCommentsCount(result.data.commentsCount);
+        }
+        if (result.data.comment) {
+          setComments((prev) => [...prev, result.data.comment]);
+        } else {
+          // Fallback: build optimistic comment
+          setComments((prev) => [
+            ...prev,
+            {
+              _id: `temp-${Date.now()}`,
+              text: textToSend,
+              parentId: parentId || null,
+              createdAt: new Date().toISOString(),
+              likesCount: 0,
+              isLiked: false,
+              user: {
+                id: user?.id || user?._id,
+                _id: user?.id || user?._id,
+                name: user?.name,
+                username: user?.username,
+                profileImage: user?.profileImage,
+              },
+            },
+          ]);
+        }
+        setShowComments(true);
+      }
+    } catch (err) {
+      setCommentError(err.message || "Failed to post comment");
+      toast.error(err.message || "Failed to post comment");
+      setCommentText(textToSend);
+      setReplyTarget(parentId ? { parentId, replyToUsername: "" } : null);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /* ---- Delete comment ---- */
+  const handleDeleteComment = async (commentId) => {
+    try {
+      const res = await deleteComment(token, post.id || post._id, commentId);
+      // Remove the comment and all its replies
+      setComments((prev) =>
+        prev.filter((c) => {
+          const id = c._id || c.id;
+          return id !== commentId && String(c.parentId) !== String(commentId);
+        })
+      );
+      if (res?.data?.commentsCount !== undefined) {
+        setCommentsCount(res.data.commentsCount);
+      } else {
+        setCommentsCount((prev) => Math.max(0, prev - 1));
+      }
+      toast.success("Comment deleted");
+    } catch (err) {
+      console.error(err);
+      toast.error(err.message || "Could not delete comment");
+    }
+  };
+
+  /* ---- Delete post ---- */
+  const handleDeletePost = async () => {
+    if (!window.confirm("Delete this post?")) return;
+    try {
+      await deletePost(token, post.id || post._id);
+      onChange?.(post.id || post._id);
+      toast.success("Post deleted");
+    } catch (err) {
+      toast.error(err.message || "Could not delete post");
+    }
+  };
+
+  /* ---- Caption rendering (hashtag links) ---- */
+  const renderCaption = (text) => {
+    if (!text) return null;
+    return text.split(/(#[a-zA-Z0-9_-]+)/g).map((part, i) =>
+      part.startsWith("#") ? (
+        <Link
+          key={i}
+          to={`/search?tag=${encodeURIComponent(part.replace("#", ""))}`}
+          style={{ color: "#2563eb", fontWeight: 600, textDecoration: "none" }}
+        >
+          {part}{" "}
+        </Link>
+      ) : (
+        part
+      )
+    );
+  };
+
+  /* ---- Organize comments into top-level + replies ---- */
+  const topLevel = comments.filter((c) => !c.parentId);
+  const repliesFor = (parentId) =>
+    comments.filter((c) => c.parentId && String(c.parentId) === String(parentId));
+
+  return (
+    <article className="post-card">
+      {/* ── Post header ── */}
+      <div className="post-header">
+        <Link to={`/profile/${post.user?.username}`} className="user-inline">
+          <Avatar user={post.user} size={42} />
+          <div>
+            <strong>{post.user?.username || "member"}</strong>
+            <span>{timeAgo(post.createdAt)}</span>
+          </div>
+        </Link>
+        {user?.username === post.user?.username && (
+          <button className="icon-button" onClick={handleDeletePost} title="Delete post">
+            •••
+          </button>
+        )}
+      </div>
+
+      {/* ── Post image ── */}
+      {post.image && (
+        <img
+          className="post-image"
+          src={mediaUrl(post.image)}
+          alt="Post"
+          onDoubleClick={likePost}
+          onError={(e) => { e.currentTarget.style.display = "none"; }}
+        />
+      )}
+
+      {/* ── Action buttons ── */}
       <div className="post-actions">
         <button
           className={`icon-button ${liked ? "liked" : ""}`}
@@ -340,6 +570,84 @@ export default function PostCard({ post, onChange, showComments = false }) {
           {commentBusy ? "Posting…" : "Post"}
         </button>
       </form>
+
+      {/* ── Likers modal ── */}
+      {showLikersModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.6)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+          }}
+          onClick={() => setShowLikersModal(false)}
+        >
+          <div
+            style={{
+              background: "var(--bg)",
+              color: "var(--text)",
+              borderRadius: 14,
+              width: "100%",
+              maxWidth: 380,
+              maxHeight: "70vh",
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+              boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
+              border: "1px solid var(--line)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "14px 18px",
+                borderBottom: "1px solid var(--line)",
+              }}
+            >
+              <strong style={{ fontSize: 15 }}>Likes</strong>
+              <button
+                onClick={() => setShowLikersModal(false)}
+                style={{ border: "none", background: "none", fontSize: 16, cursor: "pointer", color: "var(--muted)" }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "10px 18px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
+              {loadingLikers ? (
+                <div style={{ textAlign: "center", padding: "20px 0", color: "var(--muted)", fontSize: 13 }}>
+                  Loading likers…
+                </div>
+              ) : likersList.length === 0 ? (
+                <div style={{ textAlign: "center", padding: "20px 0", color: "var(--muted)", fontSize: 13 }}>
+                  No likes yet.
+                </div>
+              ) : (
+                likersList.map((liker) => (
+                  <Link
+                    key={liker.id || liker._id}
+                    to={`/profile/${liker.username}`}
+                    onClick={() => setShowLikersModal(false)}
+                    style={{ display: "flex", alignItems: "center", gap: 12, textDecoration: "none", color: "inherit" }}
+                  >
+                    <Avatar user={liker} size={40} />
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                      <strong style={{ fontSize: 14 }}>{liker.username}</strong>
+                      <span style={{ fontSize: 12, color: "var(--muted)" }}>{liker.name}</span>
+                    </div>
+                  </Link>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </article>
   );
 }

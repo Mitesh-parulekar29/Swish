@@ -21,5 +21,6 @@ router.post('/register', authLimiter, validateRegisterInput, register);
 router.post('/login', authLimiter, validateLoginInput, login);
 router.post('/logout', authenticateAllowUnverified, logout);
 router.get('/me', authMiddleware, getMe);
+router.put('/change-password', authLimiter, authMiddleware, changePassword);
 
 module.exports = router;

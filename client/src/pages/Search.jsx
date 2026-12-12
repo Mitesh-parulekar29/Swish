@@ -6,7 +6,10 @@ import UserDirectoryList from "../components/UserDirectoryList";
 export default function Search() {
   const { token, logout } = useAuth();
   const [query, setQuery] = useState("");
+  const [selectedTag, setSelectedTag] = useState(initialTag);
   const [users, setUsers] = useState([]);
+  const [explorePosts, setExplorePosts] = useState([]);
+  const [popularTags, setPopularTags] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 

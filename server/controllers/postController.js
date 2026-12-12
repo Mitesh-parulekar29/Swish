@@ -87,7 +87,7 @@ const serializePost = (post) => ({
   image: post.image || '',
   caption: post.caption || '',
   likesCount: post.likes?.length || 0,
-  commentsCount: post.comments?.length || 0,
+  commentsCount: post.comments?.filter((c) => !c.parentId).length || 0,
   isLiked: false,
   createdAt: post.createdAt,
   user: post.user && {
@@ -96,6 +96,24 @@ const serializePost = (post) => ({
     username: post.user.username,
     profileImage: post.user.profileImage,
   },
+});
+
+const serializeComment = (c, currentUserId) => ({
+  _id: c._id,
+  text: c.text,
+  parentId: c.parentId || null,
+  createdAt: c.createdAt,
+  likesCount: c.likes?.length || 0,
+  isLiked: currentUserId ? c.likes?.some((id) => id.equals(currentUserId)) : false,
+  user: c.user && typeof c.user === 'object' && c.user.username
+    ? {
+        id: c.user._id,
+        _id: c.user._id,
+        name: c.user.name,
+        username: c.user.username,
+        profileImage: c.user.profileImage,
+      }
+    : null,
 });
 
 const createPost = async (req, res) => {
@@ -108,6 +126,13 @@ const createPost = async (req, res) => {
     if (typeof caption !== 'string' || typeof image !== 'string') {
       safeUnlink(uploadedPath);
       return res.status(400).json({ success: false, message: 'Invalid post data' });
+    }
+    if (caption.length > MAX_CAPTION) {
+      return res.status(400).json({ success: false, message: `Caption must be ${MAX_CAPTION} characters or fewer` });
+    }
+    // Remote image URLs must be plain http(s) - blocks javascript:/data: URLs.
+    if (image.trim() && !/^https?:\/\/\S+$/i.test(image.trim())) {
+      return res.status(400).json({ success: false, message: 'Image must be a valid http(s) URL' });
     }
 
     const trimmedCaption = caption.trim();
@@ -317,6 +342,18 @@ const getUserPosts = async (req, res) => {
       isVerified: true,
     });
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    const isMe = user._id.equals(req.user._id);
+
+    // This user has blocked the viewer -> show no posts at all
+    if (!isMe && includesId(user.blockedUsers, req.user._id)) {
+      return res.json({ success: true, data: { posts: [], isPrivate: false, isBlockedByUser: true } });
+    }
+
+    const isFollowing = user.followers.some((id) => id.equals(req.user._id));
+    if (user.isPrivate && !isMe && !isFollowing) {
+      return res.json({ success: true, data: { posts: [], isPrivate: true } });
+    }
 
     const posts = await Post.find({ user: user._id })
       .populate('user', 'name username profileImage')

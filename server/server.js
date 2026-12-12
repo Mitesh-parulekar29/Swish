@@ -1,5 +1,8 @@
+
 require('dotenv').config();
+
 const path = require('path');
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -68,10 +71,29 @@ app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 // General API rate limit
 app.use('/api', apiLimiter);
 
-// Serve locally uploaded files (development storage)
+// Make Socket.IO accessible inside controllers.
+app.set('io', io);
+
+// Behind a proxy (Render, Heroku, Nginx).
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+}
+
+app.disable('x-powered-by');
+
+
+
+// Core middleware.
+app.use(helmetMiddleware);
+app.use(corsMiddleware);
+app.use(express.json({ limit: '100kb' }));
+app.use(sanitizeInput);
+app.use('/api', apiLimiter);
+
+// Serve locally uploaded files.
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Health check route to confirm the server is running.
+// Health check.
 app.get('/', (req, res) => {
   res.status(200).json({
     success: true,
@@ -79,7 +101,7 @@ app.get('/', (req, res) => {
   });
 });
 
-// Auth API
+// Auth API.
 app.use('/api/auth', authRoutes);
 
 // Admin API (strictly restricted to verified administrators)
@@ -88,7 +110,7 @@ app.use('/api/admin', adminRoutes);
 // Posts API
 app.use('/api/posts', postRoutes);
 
-// Users API
+// Users API.
 app.use('/api/users', userRoutes);
 
 // Notifications API

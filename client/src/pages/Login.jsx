@@ -11,6 +11,7 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -38,6 +39,7 @@ function Login() {
 
   return (
     <div className="auth-page fade-in">
+      <ThemeToggle className="auth-theme-toggle" />
       <div className="auth-box">
         <div className="auth-brand">swish</div>
 

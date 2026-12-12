@@ -4,6 +4,8 @@ import { useAuth } from "../features/auth/authContext";
 import { getUnreadNotificationCount } from "../features/notifications/notificationsApi";
 import SocialIcon from "./SocialIcon";
 import Avatar from "./Avatar";
+import ThemeToggle from "./ThemeToggle";
+import { useToast } from "../features/toast/ToastContext";
 import "./Social.css";
 
 const links = [

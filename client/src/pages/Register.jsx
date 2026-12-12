@@ -114,6 +114,7 @@ function Register() {
 
   return (
     <div className="auth-page fade-in">
+      <ThemeToggle className="auth-theme-toggle" />
       <div className="auth-box">
         <div className="auth-brand">swish</div>
 

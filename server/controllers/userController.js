@@ -272,7 +272,7 @@ const deleteMyAvatar = async (req, res) => {
 // GET /api/users/search?q=
 const searchUsers = async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
+    const q = escapeRegex(String(req.query.q || '').trim().slice(0, 50));
     if (!q) return res.json({ success: true, data: { users: [] } });
     const safePattern = escapeRegex(q.slice(0, 64));
 
@@ -338,6 +338,8 @@ const getUserByUsername = async (req, res) => {
 };
 
 // POST /api/users/:id/follow
+// Public account  -> follow immediately.
+// Private account -> only send a follow request (the owner must accept it).
 const followUser = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -391,6 +393,7 @@ const followUser = async (req, res) => {
 };
 
 // DELETE /api/users/:id/follow
+// Works for both: unfollowing, and cancelling a pending follow request.
 const unfollowUser = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -427,6 +430,126 @@ const unfollowUser = async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to unfollow user' });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// FOLLOW REQUESTS (for the owner of a private account)
+// ---------------------------------------------------------------------------
+
+// GET /api/users/me/follow-requests
+const getFollowRequests = async (req, res) => {
+  try {
+    const me = await User.findById(req.user._id).populate('followRequests', 'name username profileImage');
+    const requests = (me.followRequests || []).map((u) => ({
+      id: u._id,
+      name: u.name,
+      username: u.username,
+      profileImage: u.profileImage,
+    }));
+    return res.json({ success: true, data: { requests } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to load follow requests' });
+  }
+};
+
+// POST /api/users/me/follow-requests/:id/accept
+const acceptFollowRequest = async (req, res) => {
+  try {
+    const requesterId = req.params.id;
+    if (!includesId(req.user.followRequests, requesterId)) {
+      return res.status(404).json({ success: false, message: 'No follow request from this user' });
+    }
+
+    // Remove the request and make the requester a follower of me
+    await User.findByIdAndUpdate(req.user._id, {
+      $pull: { followRequests: requesterId },
+      $addToSet: { followers: requesterId },
+    });
+    await User.findByIdAndUpdate(requesterId, { $addToSet: { following: req.user._id } });
+    await Notification.deleteMany({ recipient: req.user._id, actor: requesterId, type: 'follow_request' });
+
+    return res.json({ success: true, message: 'Follow request accepted' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to accept follow request' });
+  }
+};
+
+// DELETE /api/users/me/follow-requests/:id
+const declineFollowRequest = async (req, res) => {
+  try {
+    const requesterId = req.params.id;
+    await User.findByIdAndUpdate(req.user._id, { $pull: { followRequests: requesterId } });
+    await Notification.deleteMany({ recipient: req.user._id, actor: requesterId, type: 'follow_request' });
+    return res.json({ success: true, message: 'Follow request declined' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to decline follow request' });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// BLOCK / UNBLOCK
+// ---------------------------------------------------------------------------
+
+// POST /api/users/:id/block
+const blockUser = async (req, res) => {
+  try {
+    if (req.user._id.equals(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'You cannot block yourself' });
+    }
+
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ success: false, message: 'User not found' });
+
+    // 1. Add to my block list and remove every follow link / request on my side
+    await User.findByIdAndUpdate(req.user._id, {
+      $addToSet: { blockedUsers: target._id },
+      $pull: { followers: target._id, following: target._id, followRequests: target._id },
+    });
+
+    // 2. Remove every follow link / request on their side
+    await User.findByIdAndUpdate(target._id, {
+      $pull: { followers: req.user._id, following: req.user._id, followRequests: req.user._id },
+    });
+
+    // 3. Clean up old follow notifications between the two users
+    await Notification.deleteMany({
+      type: { $in: ['follow', 'follow_request'] },
+      $or: [
+        { recipient: req.user._id, actor: target._id },
+        { recipient: target._id, actor: req.user._id },
+      ],
+    });
+
+    return res.json({ success: true, message: 'User blocked', data: { isBlocked: true } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to block user' });
+  }
+};
+
+// GET /api/users/me/blocked
+const getBlockedUsers = async (req, res) => {
+  try {
+    const me = await User.findById(req.user._id).populate('blockedUsers', 'name username profileImage');
+    const users = (me.blockedUsers || []).map((u) => ({
+      id: u._id,
+      name: u.name,
+      username: u.username,
+      profileImage: u.profileImage,
+    }));
+    return res.json({ success: true, data: { users } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to load blocked users' });
+  }
+};
+
+// DELETE /api/users/:id/block
+const unblockUser = async (req, res) => {
+  try {
+    await User.findByIdAndUpdate(req.user._id, { $pull: { blockedUsers: req.params.id } });
+    return res.json({ success: true, message: 'User unblocked', data: { isBlocked: false } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to unblock user' });
   }
 };
 

@@ -4,6 +4,10 @@ import { useAuth } from "../features/auth/authContext";
 import { createPost } from "../features/posts/postsApi";
 import Avatar from "../components/Avatar";
 import SocialIcon from "../components/SocialIcon";
+import { useToast } from "../features/toast/ToastContext";
+
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const MAX_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 const ALLOWED_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);

@@ -110,6 +110,28 @@ export default function Home() {
     setReloadKey((k) => k + 1);
   }
 
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    getFeed(token, feedScope)
+      .then((feed) => {
+        if (!active) return;
+        setPosts(feed?.data?.posts || []);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPosts([]);
+        setError(err.message || "Failed to load feed");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, feedScope, reloadKey]);
+
   return (
     <div className="home-layout">
       <section className="feed-column">
@@ -175,6 +197,7 @@ export default function Home() {
           </div>
         )}
       </section>
+
       <aside className="home-aside">
         <Link to="/profile" className="account-row">
           <Avatar user={user} size={50} />

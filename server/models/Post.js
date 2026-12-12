@@ -22,6 +22,13 @@ const postSchema = new mongoose.Schema(
       trim: true,
       maxlength: MAX_CAPTION_LENGTH,
     },
+    tags: [
+      {
+        type: String,
+        trim: true,
+        lowercase: true,
+      },
+    ],
     likes: [
       {
         type: mongoose.Schema.Types.ObjectId,
