@@ -1,16 +1,11 @@
-import { resolveMediaUrl } from "../utils/mediaUrl";
+import { mediaUrl } from "../features/posts/postsApi";
 
 export default function Avatar({ user, size = 42 }) {
   const label = user?.name || user?.username || "S";
-  const imageUrl = resolveMediaUrl(user?.profileImage);
-
+  const src = mediaUrl(user?.profileImage);
   return (
     <div className="avatar" style={{ width: size, height: size, fontSize: Math.max(12, size * 0.34) }}>
-      {imageUrl ? (
-        <img src={imageUrl} alt={`${label} avatar`} loading="lazy" decoding="async" />
-      ) : (
-        label.charAt(0).toUpperCase()
-      )}
+      {src ? <img src={src} alt="" /> : label.charAt(0).toUpperCase()}
     </div>
   );
 }

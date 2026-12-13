@@ -1,43 +1,19 @@
-import { API_BASE, apiRequest } from "../../utils/apiClient";
+const API_URL = "http://localhost:5000/api/notifications";
 
-const NOTIFICATIONS_API = `${API_BASE}/api/notifications`;
-
-function authHeaders(token) {
-  return {
-    Authorization: `Bearer ${token}`,
-  };
+async function request(token, path = "", options = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message || "Request failed");
+  return result;
 }
 
-export async function getNotifications(token, { page = 1, limit = 15, unreadOnly } = {}) {
-  const params = new URLSearchParams({
-    page: String(page),
-    limit: String(limit),
-  });
-  if (unreadOnly !== undefined) {
-    params.set("unreadOnly", String(Boolean(unreadOnly)));
-  }
-
-  return apiRequest(`${NOTIFICATIONS_API}?${params.toString()}`, {
-    headers: authHeaders(token),
-  });
-}
-
-export async function getUnreadNotificationCount(token) {
-  return apiRequest(`${NOTIFICATIONS_API}/unread-count`, {
-    headers: authHeaders(token),
-  });
-}
-
-export async function markNotificationRead(token, notificationId) {
-  return apiRequest(`${NOTIFICATIONS_API}/${notificationId}/read`, {
-    method: "PATCH",
-    headers: authHeaders(token),
-  });
-}
-
-export async function markAllNotificationsRead(token) {
-  return apiRequest(`${NOTIFICATIONS_API}/read-all`, {
-    method: "PATCH",
-    headers: authHeaders(token),
-  });
-}
+export const getNotifications = (token) => request(token);
+export const getUnreadCount = (token) => request(token, "/unread-count");
+export const markAllRead = (token) => request(token, "/read-all", { method: "POST" });

@@ -1,36 +1,72 @@
-import { API_BASE, ApiError, apiRequest } from "../../utils/apiClient";
+const API_URL = "http://localhost:5000/api/auth";
 
-const API_URL = `${API_BASE}/api/auth`;
-
-export { ApiError };
-
-export function getVerificationConfig() {
-  return apiRequest(`${API_URL}/verification-config`);
-}
-
-export function registerUser(data) {
-  return apiRequest(`${API_URL}/register`, {
+export async function registerUser(data) {
+  const response = await fetch(`${API_URL}/register`, {
     method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify(data),
   });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || "Registration failed");
+  }
+
+  return result;
 }
 
-export function loginUser(data) {
-  return apiRequest(`${API_URL}/login`, {
+export async function loginUser(data) {
+  const response = await fetch(`${API_URL}/login`, {
     method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify(data),
   });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || "Login failed");
+  }
+
+  return result;
 }
 
-export function logoutUser(token) {
-  return apiRequest(`${API_URL}/logout`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+export async function getCurrentUser(token) {
+  const response = await fetch(`${API_URL}/me`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
   });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || "Failed to get user");
+  }
+
+  return result;
 }
 
-export function getCurrentUser(token) {
-  return apiRequest(`${API_URL}/me`, {
-    headers: { Authorization: `Bearer ${token}` },
+export async function changePassword(token, data) {
+  const response = await fetch(`${API_URL}/change-password`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
   });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || "Failed to change password");
+  }
+
+  return result;
 }
