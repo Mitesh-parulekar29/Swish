@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { getVerificationConfig, registerUser } from "../features/auth/authApi";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { registerUser } from "../features/auth/authApi";
+import ThemeToggle from "../components/ThemeToggle";
+import { useToast } from "../features/toast/ToastContext";
 import "./Home.css";
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function Register() {
   const [form, setForm] = useState({
@@ -13,104 +13,35 @@ function Register() {
     role: "student",
   });
 
-  const [campusConfig, setCampusConfig] = useState(null);
   const [error, setError] = useState("");
-  const [submittedResult, setSubmittedResult] = useState(null);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    getVerificationConfig()
-      .then((res) => {
-        if (active) setCampusConfig(res.data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  const navigate = useNavigate();
+  const toast = useToast();
 
   function updateField(e) {
-    setForm((prev) => ({
-      ...prev,
+    setForm({
+      ...form,
       [e.target.name]: e.target.value,
-    }));
-  }
-
-  function validateForm() {
-    const trimmedName = form.name.trim();
-    const trimmedEmail = form.email.trim().toLowerCase();
-
-    if (trimmedName.length < 2 || trimmedName.length > 80) {
-      return "Full name must be between 2 and 80 characters.";
-    }
-    if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      return "Please enter a valid campus email address.";
-    }
-    if (form.password.length < 8) {
-      return "Password must be at least 8 characters long.";
-    }
-    if (!/[A-Za-z]/.test(form.password) || !/\d/.test(form.password)) {
-      return "Password must include at least one letter and one number.";
-    }
-    if (form.role !== "student" && form.role !== "faculty") {
-      return "Please select Student or Faculty.";
-    }
-    return null;
+    });
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (loading) return;
-
-    const validationError = validateForm();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
 
     setError("");
     setLoading(true);
 
     try {
-      const result = await registerUser({
-        name: form.name.trim(),
-        email: form.email.trim().toLowerCase(),
-        password: form.password,
-        role: form.role,
-      });
-      setSubmittedResult(result);
+      await registerUser(form);
+      toast.success("Account created. Please sign in.");
+      navigate("/login", { replace: true });
     } catch (err) {
-      setError(err.message || "Registration failed");
+      setError(err.message);
+      toast.error(err.message);
     } finally {
       setLoading(false);
     }
   }
-
-  if (submittedResult) {
-    return (
-      <div className="auth-page fade-in">
-        <div className="auth-box">
-          <div className="auth-brand">swish</div>
-          <h1>Account pending approval.</h1>
-          <p className="auth-subtitle">{submittedResult.message}</p>
-          <div className="auth-info">
-            <p>An administrator must approve your campus account before you can sign in.</p>
-          </div>
-          <p className="auth-switch">
-            Already approved? <Link to="/login">Sign in</Link>
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  const domainHint =
-    campusConfig?.domainsConfigured && campusConfig.allowedDomains.length > 0
-      ? `Approved domains: ${campusConfig.allowedDomains.join(", ")}`
-      : campusConfig?.mode === "roster"
-        ? "Registration requires a campus-roster-approved email."
-        : "Join your verified campus community.";
 
   return (
     <div className="auth-page fade-in">
@@ -119,47 +50,42 @@ function Register() {
         <div className="auth-brand">swish</div>
 
         <h1>Create your account.</h1>
-        <p className="auth-subtitle">{domainHint}</p>
+        <p className="auth-subtitle">Join your private community.</p>
 
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit}>
           <input
             name="name"
             placeholder="Full name"
-            aria-label="Full name"
             value={form.name}
             onChange={updateField}
-            autoComplete="name"
             required
           />
 
           <input
             name="email"
             type="email"
-            placeholder="Campus email"
-            aria-label="Campus email"
+            placeholder="Email"
             value={form.email}
             onChange={updateField}
-            autoComplete="email"
             required
           />
 
           <input
             name="password"
             type="password"
-            placeholder="Password (8+ chars, letters & numbers)"
-            aria-label="Password"
+            placeholder="Password"
             value={form.password}
             onChange={updateField}
-            autoComplete="new-password"
             required
           />
 
-          <select name="role" value={form.role} onChange={updateField} aria-label="Campus role">
+          <select name="role" value={form.role} onChange={updateField}>
             <option value="student">Student</option>
             <option value="faculty">Faculty</option>
+            <option value="admin">Admin</option>
           </select>
 
-          {error && <p className="auth-error" role="alert">{error}</p>}
+          {error && <p className="auth-error">{error}</p>}
 
           <button type="submit" disabled={loading} className={loading ? "loading" : ""}>
             {loading ? "Creating..." : "Create account"}

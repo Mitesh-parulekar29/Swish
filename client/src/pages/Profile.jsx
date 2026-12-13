@@ -1,86 +1,46 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useAuth } from "../features/auth/authContext";
-import { getUser, followUser, unfollowUser } from "../features/auth/usersApi";
-import { getUserPosts } from "../features/posts/postsApi";
-import { resolveMediaUrl } from "../utils/mediaUrl";
+import { useAuth } from "../features/auth/AuthContext";
+import { getUser, followUser, unfollowUser, blockUser, unblockUser } from "../features/auth/usersApi";
+import { getUserPosts, mediaUrl } from "../features/posts/postsApi";
 import Avatar from "../components/Avatar";
-import ProfileEditForm from "../components/ProfileEditForm";
-
-function formatRoleLabel(role) {
-  if (!role) return "";
-  if (role === "admin") return "Administrator";
-  return role.charAt(0).toUpperCase() + role.slice(1);
-}
+import SocialIcon from "../components/SocialIcon";
+import { useToast } from "../features/toast/ToastContext";
+import "./Privacy.css";
 
 export default function Profile() {
   const { username } = useParams();
-  const { token, user: me, setUser, logout } = useAuth();
+  const { token, user: me } = useAuth();
+  const toast = useToast();
   const target = username || me?.username;
 
   const [profile, setProfile] = useState(null);
   const [posts, setPosts] = useState([]);
   const [postsHidden, setPostsHidden] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState("");
-  const [actionError, setActionError] = useState("");
-  const [editing, setEditing] = useState(false);
-  const [statusMessage, setStatusMessage] = useState("");
-  const [followBusy, setFollowBusy] = useState(false);
-  const [reloadCount, setReloadCount] = useState(0);
-  const followBusyRef = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false); // three-dot menu
 
+  // Load the profile + posts whenever the visited user changes
   useEffect(() => {
-    if (!token || !target) return undefined;
     let active = true;
+    setMenuOpen(false);
 
     Promise.all([getUser(token, target), getUserPosts(token, target)])
-      .then(([u, p]) => {
+      .then(([userResult, postsResult]) => {
         if (!active) return;
-        setProfile(u.data.user);
-        setPosts(p.data.posts);
-        setFetchError("");
+        setProfile(userResult.data.user);
+        setPosts(postsResult.data.posts);
+        setPostsHidden(Boolean(postsResult.data.isPrivate));
       })
-      .catch((err) => {
-        if (!active) return;
-        if (err?.status === 401) {
-          logout();
-          return;
-        }
-        setProfile(null);
-        setPosts([]);
-        setFetchError(err?.status !== 404 ? err?.message || "Failed to load profile." : "");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .catch(() => active && setProfile(null))
+      .finally(() => active && setLoading(false));
 
     return () => {
       active = false;
     };
-  }, [token, target, reloadCount, logout]);
+  }, [token, target]);
 
   if (loading) return <div className="page-loading">Loading profile…</div>;
-
-  if (fetchError) {
-    return (
-      <div className="page-empty">
-        <h2>Unable to load profile</h2>
-        <p>{fetchError}</p>
-        <button
-          type="button"
-          className="primary-button"
-          onClick={() => {
-            setLoading(true);
-            setFetchError("");
-            setReloadCount((c) => c + 1);
-          }}
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
 
   if (!profile) {
     return (
@@ -91,143 +51,166 @@ export default function Profile() {
     );
   }
 
+  // ---------------------------------------------------------------------
+  // The profile owner has BLOCKED me -> I can only see their name
+  // ---------------------------------------------------------------------
+  if (profile.isBlockedByThem) {
+    return (
+      <section className="profile-page-new">
+        <div className="blocked-profile">
+          <h1>{profile.name}</h1>
+          <p>This profile isn't available to you.</p>
+        </div>
+      </section>
+    );
+  }
+
+  // Reloads the profile from the server (used after block / unblock so the counts are correct)
+  const refreshProfile = async () => {
+    const result = await getUser(token, target);
+    setProfile(result.data.user);
+  };
+
+  // Follow button: Follow -> Following  (public account)
+  //                Follow -> Requested  (private account, waiting for approval)
+  //                Requested / Following -> Follow (click again to cancel / unfollow)
   const toggleFollow = async () => {
-    if (followBusyRef.current) return;
-    followBusyRef.current = true;
-    setFollowBusy(true);
-    setActionError("");
     try {
-      const result = profile.isFollowing
-        ? await unfollowUser(token, profile.id)
-        : await followUser(token, profile.id);
-      setProfile((p) => ({
-        ...p,
-        isFollowing: Boolean(result.data.isFollowing),
-        followersCount:
-          result.data.user?.followersCount ??
-          p.followersCount + (result.data.isFollowing ? 1 : -1),
-      }));
-      if (typeof result.data.currentUserFollowingCount === "number") {
-        setUser((prev) =>
-          prev ? { ...prev, followingCount: result.data.currentUserFollowingCount } : prev
-        );
-      }
+      const wasFollowing = profile.isFollowing;
+      const shouldUndo = wasFollowing || profile.isRequested; // unfollow, or cancel the request
+
+      const result = shouldUndo ? await unfollowUser(token, profile.id) : await followUser(token, profile.id);
+      const { isFollowing, isRequested } = result.data;
+
+      // The followers count only changes when a real follow is added or removed
+      let change = 0;
+      if (isFollowing && !wasFollowing) change = 1;
+      if (!isFollowing && wasFollowing) change = -1;
+
+      setProfile((p) => ({ ...p, isFollowing, isRequested, followersCount: p.followersCount + change }));
+      if (isFollowing) toast.success(`You are now following @${profile.username}`);
+      else if (isRequested) toast.info("Follow request sent");
+      else toast.info(`Unfollowed @${profile.username}`);
     } catch (err) {
-      if (err?.status === 401) {
-        logout();
-        return;
-      }
-      setActionError(err.message || "Unable to update follow status.");
-    } finally {
-      followBusyRef.current = false;
-      setFollowBusy(false);
+      toast.error(err.message);
     }
   };
 
-  const handleProfileUpdated = (updatedUser, message, closeForm = false) => {
-    setProfile((prev) => ({
-      ...prev,
-      ...updatedUser,
-      isMe: true,
-    }));
-    if (message) {
-      setStatusMessage(message);
-    }
-    if (closeForm) {
-      setEditing(false);
+  const handleBlock = async () => {
+    setMenuOpen(false);
+    const ok = window.confirm(`Block ${profile.username}? They won't be able to see your posts, followers or following.`);
+    if (!ok) return;
+
+    try {
+      await blockUser(token, profile.id);
+      await refreshProfile();
+      toast.success(`Blocked @${profile.username}`);
+    } catch (err) {
+      toast.error(err.message);
     }
   };
 
-  const academicDetails = [profile.department, profile.course, profile.batch].filter(Boolean);
+  const handleUnblock = async () => {
+    setMenuOpen(false);
+    try {
+      await unblockUser(token, profile.id);
+      await refreshProfile();
+      toast.success(`Unblocked @${profile.username}`);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  // Text shown on the follow button
+  let followLabel = "Follow";
+  if (profile.isFollowing) followLabel = "Following";
+  else if (profile.isRequested) followLabel = "Requested";
 
   return (
     <section className="profile-page-new">
       <header className="profile-top">
         <Avatar user={profile} size={150} />
+
         <div className="profile-main-info">
           <div className="profile-title">
             <h1>{profile.username}</h1>
-            {profile.role && <span className="profile-role-badge">{formatRoleLabel(profile.role)}</span>}
+
             {profile.isMe ? (
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => {
-                  setEditing((prev) => !prev);
-                  setStatusMessage("");
-                }}
-              >
-                {editing ? "Close editor" : "Edit profile"}
-              </button>
+              <>
+                <Link className="secondary-button" to="/settings">Edit profile</Link>
+                <button className="secondary-button">View archive</button>
+              </>
             ) : (
-              <button
-                type="button"
-                className="primary-button"
-                disabled={followBusy}
-                onClick={toggleFollow}
-              >
-                {profile.isFollowing ? "Following" : "Follow"}
-              </button>
+              <>
+                {profile.isBlocked ? (
+                  <button className="secondary-button" onClick={handleUnblock}>Unblock</button>
+                ) : (
+                  <button
+                    className={profile.isFollowing || profile.isRequested ? "secondary-button" : "primary-button"}
+                    onClick={toggleFollow}
+                  >
+                    {followLabel}
+                  </button>
+                )}
+
+                {/* Three-dot menu (only on other people's profiles) */}
+                <div className="profile-menu">
+                  <button className="profile-menu-button" onClick={() => setMenuOpen((open) => !open)} aria-label="More options">
+                    ⋯
+                  </button>
+
+                  {menuOpen && (
+                    <>
+                      <div className="profile-menu-backdrop" onClick={() => setMenuOpen(false)} />
+                      <div className="profile-menu-popup">
+                        {profile.isBlocked ? (
+                          <button onClick={handleUnblock}>Unblock</button>
+                        ) : (
+                          <button className="danger" onClick={handleBlock}>Block</button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
             )}
           </div>
 
           <p className="profile-name">{profile.name}</p>
           {profile.bio && <p className="profile-bio-new">{profile.bio}</p>}
 
-          {academicDetails.length > 0 && (
-            <div className="profile-meta-chips">
-              {profile.department && <span>{profile.department}</span>}
-              {profile.course && <span>{profile.course}</span>}
-              {profile.batch && <span>Batch {profile.batch}</span>}
-            </div>
-          )}
-
           <div className="profile-counts">
-            <span>
-              <b>{profile.postsCount}</b> posts
-            </span>
-            <span>
-              <b>{profile.followersCount}</b> followers
-            </span>
-            <span>
-              <b>{profile.followingCount}</b> following
-            </span>
+            <span><b>{profile.postsCount}</b> posts</span>
+            <span><b>{profile.followersCount}</b> followers</span>
+            <span><b>{profile.followingCount}</b> following</span>
           </div>
-
-          {actionError && <p className="form-error">{actionError}</p>}
-          {!editing && statusMessage && <p className="form-success">{statusMessage}</p>}
         </div>
       </header>
 
-      {profile.isMe && editing && (
-        <div className="profile-edit-section">
-          <ProfileEditForm
-            key={profile.id}
-            user={profile}
-            onUpdated={handleProfileUpdated}
-            onCancel={() => setEditing(false)}
-          />
+      <div className="profile-tabs"><span>Posts</span></div>
+
+      {postsHidden ? (
+        <div className="profile-empty">
+          <div className="empty-circle"><SocialIcon name="lock" size={22} /></div>
+          <h2>This account is private</h2>
+          <p>
+            {profile.isRequested
+              ? `Your follow request is waiting for ${profile.username} to accept.`
+              : `Follow ${profile.username} to see their posts.`}
+          </p>
         </div>
-      )}
-
-      <div className="profile-tabs">
-        <span>Posts</span>
-      </div>
-
-      {posts.length ? (
+      ) : posts.length ? (
         <div className="post-grid">
           {posts.map((post) => (
             <article className="grid-post" key={post.id}>
-              <Link
-                to={`/post/${post.id}`}
-                aria-label={post.caption ? post.caption.slice(0, 80) : `View post by @${profile.username}`}
-              >
+              <Link to={`/post/${post.id}`}>
                 {post.image ? (
                   <img
-                    src={resolveMediaUrl(post.image)}
-                    alt={post.caption || `Post by @${profile.username}`}
-                    loading="lazy"
-                    decoding="async"
+                    src={mediaUrl(post.image)}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
                   />
                 ) : (
                   <div className="grid-text">{post.caption}</div>
@@ -240,11 +223,7 @@ export default function Profile() {
         <div className="profile-empty">
           <div className="empty-circle">+</div>
           <h2>No posts yet</h2>
-          {profile.isMe && (
-            <p>
-              Share your first post from <Link to="/create">Create</Link>.
-            </p>
-          )}
+          {profile.isMe && <p>Share your first post from <Link to="/create">Create</Link>.</p>}
         </div>
       )}
     </section>

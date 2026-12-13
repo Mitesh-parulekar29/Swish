@@ -1,7 +1,30 @@
 const mongoose = require('mongoose');
 
-const MAX_CAPTION_LENGTH = 2200;
-const MAX_IMAGE_URL_LENGTH = 2048;
+const commentSchema = new mongoose.Schema(
+  {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    text: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    parentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+    likes: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+  },
+  { timestamps: true }
+);
 
 const postSchema = new mongoose.Schema(
   {
@@ -13,14 +36,11 @@ const postSchema = new mongoose.Schema(
     image: {
       type: String,
       default: '',
-      trim: true,
-      maxlength: MAX_IMAGE_URL_LENGTH,
     },
     caption: {
       type: String,
       default: '',
       trim: true,
-      maxlength: MAX_CAPTION_LENGTH,
     },
     tags: [
       {
@@ -35,33 +55,9 @@ const postSchema = new mongoose.Schema(
         ref: 'User',
       },
     ],
-    comments: [
-      {
-        type: new mongoose.Schema(
-          {
-            user: {
-              type: mongoose.Schema.Types.ObjectId,
-              ref: 'User',
-              required: true,
-            },
-            text: {
-              type: String,
-              required: true,
-              trim: true,
-              maxlength: 1000,
-            },
-          },
-          { timestamps: true }
-        ),
-      },
-    ],
+    comments: [commentSchema],
   },
   { timestamps: true }
 );
 
-postSchema.index({ user: 1, createdAt: -1, _id: -1 });
-postSchema.index({ createdAt: -1, _id: -1 });
-
 module.exports = mongoose.model('Post', postSchema);
-module.exports.MAX_CAPTION_LENGTH = MAX_CAPTION_LENGTH;
-module.exports.MAX_IMAGE_URL_LENGTH = MAX_IMAGE_URL_LENGTH;

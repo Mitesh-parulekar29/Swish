@@ -1,292 +1,23 @@
-const fs = require('fs');
-const mongoose = require('mongoose');
 const User = require('../models/User');
-const { isPlainObject } = require('../middleware/validateAuth');
-const { AVATARS_UPLOAD_DIR, removeLocalFileIfSafe } = require('../middleware/uploadMiddleware');
-const { createNotificationSafe } = require('../utils/notificationService');
+const Notification = require('../models/Notification');
+const createNotification = require('../utils/createNotification');
+const { includesId, getHiddenUserIds } = require('../utils/blockHelpers');
+const { escapeRegex } = require('../utils/validators');
 
-const publicUser = (user, options) => user.toPublicJSON(options);
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const CONTROL_CHARS_SINGLELINE = /[\u0000-\u001F\u007F]/;
-const CONTROL_CHARS_MULTILINE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
-
-const EDITABLE_PROFILE_FIELDS = ['name', 'bio', 'department', 'course', 'batch'];
-const PRIVILEGED_FIELDS = new Set([
-  'role',
-  'isVerified',
-  'verificationStatus',
-  'verificationMethod',
-  'verifiedAt',
-  'verificationTokenHash',
-  'verificationTokenExpires',
-  'password',
-  'tokenVersion',
-  'isSuspended',
-  'suspendedReason',
-  'postsCount',
-  'followers',
-  'following',
-  'blockedUsers',
-  'email',
-  'username',
-  'lastActiveAt',
-]);
-
-const ensureSelfOwnership = (req, res, next) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(400).json({ success: false, message: 'Invalid user ID' });
-  }
-  if (!req.user._id.equals(req.params.id)) {
-    return res.status(403).json({
-      success: false,
-      code: 'FORBIDDEN_PROFILE_UPDATE',
-      message: 'You can only modify your own profile',
-    });
-  }
-  return next();
-};
-
-// GET /api/users/me
-const getMyProfile = async (req, res) => {
-  return res.status(200).json({
-    success: true,
-    data: {
-      user: {
-        ...publicUser(req.user, { includeEmail: true }),
-        isFollowing: false,
-        isMe: true,
-      },
-    },
-  });
-};
-
-// PUT /api/users/me | PATCH /api/users/me | PUT/PATCH /api/users/:id (self only)
-const updateMyProfile = async (req, res) => {
-  try {
-    if (!isPlainObject(req.body)) {
-      return res.status(400).json({ success: false, message: 'Invalid request payload' });
-    }
-
-    for (const idKey of ['userId', 'id', '_id']) {
-      if (req.body[idKey] !== undefined && String(req.body[idKey]) !== String(req.user._id)) {
-        return res.status(403).json({
-          success: false,
-          code: 'FORBIDDEN_PROFILE_UPDATE',
-          message: 'You can only modify your own profile',
-        });
-      }
-    }
-
-    for (const key of Object.keys(req.body)) {
-      if (PRIVILEGED_FIELDS.has(key)) {
-        return res.status(403).json({
-          success: false,
-          code: 'PRIVILEGED_FIELD_FORBIDDEN',
-          message: `Field '${key}' cannot be modified through profile settings`,
-        });
-      }
-    }
-
-    const updates = {};
-
-    if (req.body.name !== undefined) {
-      if (typeof req.body.name !== 'string') {
-        return res.status(400).json({ success: false, message: 'Name must be a string' });
-      }
-      const trimmedName = req.body.name.trim();
-      if (trimmedName.length < 2 || trimmedName.length > 80 || CONTROL_CHARS_SINGLELINE.test(trimmedName)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Name must be between 2 and 80 valid characters',
-        });
-      }
-      updates.name = trimmedName;
-    }
-
-    if (req.body.bio !== undefined) {
-      if (typeof req.body.bio !== 'string') {
-        return res.status(400).json({ success: false, message: 'Biography must be a string' });
-      }
-      const normalizedBio = req.body.bio.trim();
-      if (normalizedBio.length > 300 || CONTROL_CHARS_MULTILINE.test(normalizedBio)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Biography must be 300 characters or fewer',
-        });
-      }
-      updates.bio = normalizedBio;
-    }
-
-    for (const [field, maxLen, label] of [
-      ['department', 80, 'Department'],
-      ['course', 80, 'Course'],
-      ['batch', 20, 'Batch'],
-    ]) {
-      if (req.body[field] !== undefined) {
-        if (typeof req.body[field] !== 'string') {
-          return res.status(400).json({ success: false, message: `${label} must be a string` });
-        }
-        const trimmed = req.body[field].trim();
-        if (trimmed.length > maxLen || CONTROL_CHARS_SINGLELINE.test(trimmed)) {
-          return res.status(400).json({
-            success: false,
-            message: `${label} must be ${maxLen} valid characters or fewer`,
-          });
-        }
-        updates[field] = trimmed;
-      }
-    }
-
-    const hasAnyEditable = EDITABLE_PROFILE_FIELDS.some((field) => updates[field] !== undefined);
-    if (!hasAnyEditable) {
-      return res.status(400).json({
-        success: false,
-        message: 'Provide at least one profile field to update',
-      });
-    }
-
-    const updatedUser = await User.findByIdAndUpdate(
-      req.user._id,
-      { $set: updates },
-      { returnDocument: 'after', runValidators: true }
-    );
-
-    if (!updatedUser) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: 'Profile updated successfully',
-      data: {
-        user: {
-          ...publicUser(updatedUser, { includeEmail: true }),
-          isFollowing: false,
-          isMe: true,
-        },
-      },
-    });
-  } catch (error) {
-    console.error('UPDATE PROFILE ERROR:', error.message);
-    return res.status(500).json({ success: false, message: 'Failed to update profile' });
-  }
-};
-
-// POST /api/users/me/avatar | POST /api/users/:id/avatar (self only)
-const uploadMyAvatar = async (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({
-      success: false,
-      message: 'Please select a JPEG, PNG, or WebP image to upload',
-    });
-  }
-
-  const avatarUrl = `/uploads/avatars/${req.file.filename}`;
-  const previousImage = req.user.profileImage;
-
-  try {
-    const updatedUser = await User.findByIdAndUpdate(
-      req.user._id,
-      {
-        $set: {
-          profileImage: avatarUrl,
-          profileImageId: req.file.filename,
-        },
-      },
-      { returnDocument: 'after', runValidators: true }
-    );
-
-    if (!updatedUser) {
-      try {
-        if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-      } catch {
-        // Ignore cleanup failure
-      }
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-
-    if (previousImage && previousImage !== avatarUrl) {
-      removeLocalFileIfSafe(previousImage, '/uploads/avatars/', AVATARS_UPLOAD_DIR);
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: 'Profile photo updated successfully',
-      data: {
-        profileImage: updatedUser.profileImage,
-        user: {
-          ...publicUser(updatedUser, { includeEmail: true }),
-          isFollowing: false,
-          isMe: true,
-        },
-      },
-    });
-  } catch (error) {
-    try {
-      if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-    } catch {
-      // Ignore cleanup failure
-    }
-    console.error('UPLOAD AVATAR ERROR:', error.message);
-    return res.status(500).json({ success: false, message: 'Failed to update profile photo' });
-  }
-};
-
-// DELETE /api/users/me/avatar
-const deleteMyAvatar = async (req, res) => {
-  try {
-    const previousImage = req.user.profileImage;
-
-    const updatedUser = await User.findByIdAndUpdate(
-      req.user._id,
-      { $set: { profileImage: '', profileImageId: '' } },
-      { returnDocument: 'after' }
-    );
-
-    if (!updatedUser) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-
-    if (previousImage) {
-      removeLocalFileIfSafe(previousImage, '/uploads/avatars/', AVATARS_UPLOAD_DIR);
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: 'Profile photo removed successfully',
-      data: {
-        user: {
-          ...publicUser(updatedUser, { includeEmail: true }),
-          isFollowing: false,
-          isMe: true,
-        },
-      },
-    });
-  } catch (error) {
-    console.error('DELETE AVATAR ERROR:', error.message);
-    return res.status(500).json({ success: false, message: 'Failed to remove profile photo' });
-  }
-};
+const publicUser = (user) => user.toPublicJSON();
 
 // GET /api/users/search?q=
 const searchUsers = async (req, res) => {
   try {
     const q = escapeRegex(String(req.query.q || '').trim().slice(0, 50));
     if (!q) return res.json({ success: true, data: { users: [] } });
-    const safePattern = escapeRegex(q.slice(0, 64));
-
-    const me = await User.findById(req.user._id).select('blockedUsers');
-    const excludedIds = [req.user._id, ...(me?.blockedUsers || [])];
 
     const users = await User.find({
-      _id: { $nin: excludedIds },
-      blockedUsers: { $ne: req.user._id },
+      _id: { $ne: req.user._id },
       isSuspended: false,
-      isVerified: true,
       $or: [
-        { username: { $regex: safePattern, $options: 'i' } },
-        { name: { $regex: safePattern, $options: 'i' } },
+        { username: { $regex: q, $options: 'i' } },
+        { name: { $regex: q, $options: 'i' } },
       ],
     })
       .select('-password')
@@ -298,18 +29,13 @@ const searchUsers = async (req, res) => {
   }
 };
 
+
 const getSuggestions = async (req, res) => {
   try {
-    const me = await User.findById(req.user._id).select('following blockedUsers');
-    const excluded = [req.user._id, ...(me.following || []), ...(me.blockedUsers || [])];
-    const users = await User.find({
-      _id: { $nin: excluded },
-      blockedUsers: { $ne: req.user._id },
-      isSuspended: false,
-      isVerified: true,
-    })
-      .sort({ createdAt: -1 })
-      .limit(5);
+    const me = await User.findById(req.user._id).select('following');
+    const hiddenIds = await getHiddenUserIds(req.user._id); // blocked by me + blocked me
+    const excluded = [req.user._id, ...(me.following || []), ...hiddenIds];
+    const users = await User.find({ _id: { $nin: excluded }, isSuspended: false }).sort({ createdAt: -1 }).limit(5);
     return res.json({ success: true, data: { users: users.map(publicUser) } });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to load suggestions' });
@@ -319,18 +45,27 @@ const getSuggestions = async (req, res) => {
 // GET /api/users/:username
 const getUserByUsername = async (req, res) => {
   try {
-    const user = await User.findOne({
-      username: req.params.username.toLowerCase(),
-      isSuspended: false,
-      isVerified: true,
-    });
+    const user = await User.findOne({ username: req.params.username.toLowerCase(), isSuspended: false });
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
     const isMe = user._id.equals(req.user._id);
-    const isFollowing = user.followers.some((id) => id.equals(req.user._id));
+
+    // This user has blocked the viewer -> send back ONLY the name, nothing else.
+    if (!isMe && includesId(user.blockedUsers, req.user._id)) {
+      return res.json({
+        success: true,
+        data: { user: { id: user._id, name: user.name, isBlockedByThem: true } },
+      });
+    }
+
+    const isFollowing = includesId(user.followers, req.user._id);
+    const isRequested = includesId(user.followRequests, req.user._id); // viewer has a pending follow request
+    const isBlocked = includesId(req.user.blockedUsers, user._id); // viewer has blocked this user
+    const canViewPosts = !user.isPrivate || isFollowing || isMe;
+
     return res.json({
       success: true,
-      data: { user: { ...publicUser(user, { includeEmail: isMe }), isFollowing, isMe } },
+      data: { user: { ...publicUser(user), isFollowing, isRequested, isBlocked, isMe, canViewPosts } },
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to load profile' });
@@ -342,51 +77,43 @@ const getUserByUsername = async (req, res) => {
 // Private account -> only send a follow request (the owner must accept it).
 const followUser = async (req, res) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ success: false, message: 'Invalid user ID' });
-    }
     if (req.user._id.equals(req.params.id)) {
       return res.status(400).json({ success: false, message: 'You cannot follow yourself' });
     }
 
     const target = await User.findById(req.params.id);
-    if (!target || target.isSuspended || !target.isVerified) {
-      return res.status(404).json({ success: false, message: 'User not found' });
+    if (!target || target.isSuspended) return res.status(404).json({ success: false, message: 'User not found' });
+
+    // Blocking rules
+    if (includesId(target.blockedUsers, req.user._id)) {
+      return res.status(403).json({ success: false, message: 'You cannot follow this user' });
+    }
+    if (includesId(req.user.blockedUsers, target._id)) {
+      return res.status(400).json({ success: false, message: 'Unblock this user before following' });
     }
 
-    const currentBlockedTarget = (req.user.blockedUsers || []).some((id) => id.equals(target._id));
-    const targetBlockedCurrent = (target.blockedUsers || []).some((id) => id.equals(req.user._id));
-    if (currentBlockedTarget || targetBlockedCurrent) {
-      return res.status(403).json({ success: false, message: 'Cannot follow this user due to block restrictions' });
+    // Already following -> nothing to do
+    if (includesId(target.followers, req.user._id)) {
+      return res.json({ success: true, data: { user: publicUser(target), isFollowing: true, isRequested: false } });
     }
 
-    const [updatedMe, updatedTarget] = await Promise.all([
-      User.findByIdAndUpdate(
-        req.user._id,
-        { $addToSet: { following: target._id } },
-        { returnDocument: 'after' }
-      ),
-      User.findByIdAndUpdate(
-        target._id,
-        { $addToSet: { followers: req.user._id } },
-        { returnDocument: 'after' }
-      ),
-    ]);
+    // PRIVATE account -> save a follow request, do NOT follow yet
+    if (target.isPrivate) {
+      const alreadyRequested = includesId(target.followRequests, req.user._id);
+      if (!alreadyRequested) {
+        await User.findByIdAndUpdate(target._id, { $addToSet: { followRequests: req.user._id } });
+        await createNotification({ recipient: target._id, actor: req.user, type: 'follow_request' });
+      }
+      return res.json({ success: true, data: { user: publicUser(target), isFollowing: false, isRequested: true } });
+    }
 
-    await createNotificationSafe({
-      recipientId: target._id,
-      actorId: req.user._id,
-      type: 'follow',
-    });
+    // PUBLIC account -> follow directly
+    await User.findByIdAndUpdate(req.user._id, { $addToSet: { following: target._id } });
+    await User.findByIdAndUpdate(target._id, { $addToSet: { followers: req.user._id } });
+    await createNotification({ recipient: target._id, actor: req.user, type: 'follow' });
 
-    return res.json({
-      success: true,
-      data: {
-        user: publicUser(updatedTarget),
-        isFollowing: true,
-        currentUserFollowingCount: updatedMe?.following?.length || 0,
-      },
-    });
+    const updated = await User.findById(target._id);
+    return res.json({ success: true, data: { user: publicUser(updated), isFollowing: true, isRequested: false } });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to follow user' });
   }
@@ -396,38 +123,12 @@ const followUser = async (req, res) => {
 // Works for both: unfollowing, and cancelling a pending follow request.
 const unfollowUser = async (req, res) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ success: false, message: 'Invalid user ID' });
-    }
-    if (req.user._id.equals(req.params.id)) {
-      return res.status(400).json({ success: false, message: 'You cannot unfollow yourself' });
-    }
-
-    const [updatedMe, updatedTarget] = await Promise.all([
-      User.findByIdAndUpdate(
-        req.user._id,
-        { $pull: { following: req.params.id } },
-        { returnDocument: 'after' }
-      ),
-      User.findByIdAndUpdate(
-        req.params.id,
-        { $pull: { followers: req.user._id } },
-        { returnDocument: 'after' }
-      ),
-    ]);
-
-    if (!updatedTarget) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-
-    return res.json({
-      success: true,
-      data: {
-        user: publicUser(updatedTarget),
-        isFollowing: false,
-        currentUserFollowingCount: updatedMe?.following?.length || 0,
-      },
+    await User.findByIdAndUpdate(req.user._id, { $pull: { following: req.params.id } });
+    await User.findByIdAndUpdate(req.params.id, {
+      $pull: { followers: req.user._id, followRequests: req.user._id },
     });
+    await Notification.deleteMany({ recipient: req.params.id, actor: req.user._id, type: 'follow_request' });
+    return res.json({ success: true, data: { isFollowing: false, isRequested: false } });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to unfollow user' });
   }
@@ -556,18 +257,12 @@ const unblockUser = async (req, res) => {
 // GET /api/users/:id/followers
 const getFollowers = async (req, res) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ success: false, message: 'Invalid user ID' });
+    const user = await User.findById(req.params.id).populate('followers', 'name username profileImage bio');
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if (includesId(user.blockedUsers, req.user._id)) {
+      return res.status(403).json({ success: false, message: 'You cannot view this list' });
     }
-    const user = await User.findById(req.params.id).populate({
-      path: 'followers',
-      match: { isSuspended: false, isVerified: true },
-      select: 'name username profileImage bio',
-    });
-    if (!user || user.isSuspended || !user.isVerified) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-    return res.json({ success: true, data: { users: user.followers.filter(Boolean) } });
+    return res.json({ success: true, data: { users: user.followers } });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to load followers' });
   }
@@ -576,34 +271,89 @@ const getFollowers = async (req, res) => {
 // GET /api/users/:id/following
 const getFollowing = async (req, res) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ success: false, message: 'Invalid user ID' });
+    const user = await User.findById(req.params.id).populate('following', 'name username profileImage bio');
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if (includesId(user.blockedUsers, req.user._id)) {
+      return res.status(403).json({ success: false, message: 'You cannot view this list' });
     }
-    const user = await User.findById(req.params.id).populate({
-      path: 'following',
-      match: { isSuspended: false, isVerified: true },
-      select: 'name username profileImage bio',
-    });
-    if (!user || user.isSuspended || !user.isVerified) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-    return res.json({ success: true, data: { users: user.following.filter(Boolean) } });
+    return res.json({ success: true, data: { users: user.following } });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to load following' });
   }
 };
 
+// PUT /api/users/me
+// Updates the logged-in user's editable profile fields. Accepts a new profile
+// picture either as an uploaded file (multipart field "profileImage") or as
+// a plain image URL string in the body, matching how post images work.
+const updateProfile = async (req, res) => {
+  try {
+    const { name, bio, department, course, batch, profileImage } = req.body;
+    const updates = {};
+
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (!trimmed) return res.status(400).json({ success: false, message: 'Name cannot be empty' });
+      if (trimmed.length > 80) return res.status(400).json({ success: false, message: 'Name is too long' });
+      updates.name = trimmed;
+    }
+    if (bio !== undefined) {
+      const trimmed = String(bio).trim();
+      if (trimmed.length > 300) return res.status(400).json({ success: false, message: 'Bio is too long' });
+      updates.bio = trimmed;
+    }
+    if (department !== undefined) updates.department = String(department).trim().slice(0, 80);
+    if (course !== undefined) updates.course = String(course).trim().slice(0, 80);
+    if (batch !== undefined) updates.batch = String(batch).trim().slice(0, 20);
+
+    if (req.file) {
+      updates.profileImage = `/uploads/profiles/${req.file.filename}`;
+    } else if (typeof profileImage === 'string' && profileImage.trim()) {
+      const url = profileImage.trim();
+      // Only plain http(s) URLs or our own /uploads paths - blocks javascript:/data: URLs.
+      if (!/^(https?:\/\/\S+|\/uploads\/\S+)$/i.test(url)) {
+        return res.status(400).json({ success: false, message: 'Profile image must be a valid http(s) URL' });
+      }
+      updates.profileImage = url;
+    }
+
+    const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true, runValidators: true });
+    return res.json({ success: true, message: 'Profile updated', data: { user: publicUser(user) } });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ success: false, message: 'That username is already taken' });
+    }
+    return res.status(500).json({ success: false, message: 'Failed to update profile' });
+  }
+};
+
+// PUT /api/users/me/privacy
+const updatePrivacy = async (req, res) => {
+  try {
+    if (typeof req.body.isPrivate !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'isPrivate must be true or false' });
+    }
+    const user = await User.findByIdAndUpdate(req.user._id, { isPrivate: req.body.isPrivate }, { new: true });
+    return res.json({ success: true, data: { user: publicUser(user) } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to update account privacy' });
+  }
+};
+
 module.exports = {
-  ensureSelfOwnership,
-  getMyProfile,
-  updateMyProfile,
-  uploadMyAvatar,
-  deleteMyAvatar,
   searchUsers,
   getSuggestions,
   getUserByUsername,
   followUser,
   unfollowUser,
+  getFollowRequests,
+  acceptFollowRequest,
+  declineFollowRequest,
+  blockUser,
+  unblockUser,
+  getBlockedUsers,
   getFollowers,
   getFollowing,
+  updateProfile,
+  updatePrivacy,
 };
