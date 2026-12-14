@@ -1,121 +1,89 @@
+import { API_BASE, ApiError, apiRequest } from "../../utils/apiClient";
 
-const API_URL = "http://localhost:5000/api/messages";
+const API_URL = `${API_BASE}/api/messages`;
 
-async function request(token, path = "", options = {}) {
-  const isFormData = options.body instanceof FormData;
-
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    ...(isFormData
-      ? {}
-      : { "Content-Type": "application/json" }),
-    ...(options.headers || {}),
-  };
-
-  const response = await fetch(`${API_URL}${path}`, {
+function request(token, path = "", options = {}) {
+  return apiRequest(`${API_URL}${path}`, {
     ...options,
-    headers,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
   });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      result.message || "Message request failed"
-    );
-  }
-
-  return result;
 }
 
-// Get all conversations.
-export const getConversations = (token) =>
-  request(token);
+/** Sends multipart form data with real upload progress (XHR exposes progress; fetch does not). */
+function sendWithProgress(token, path, formData, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_URL}${path}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
-// Create a new conversation.
-export const createConversation = (token, recipientId) =>
-  request(token, "/conversations", {
-    method: "POST",
-    body: JSON.stringify({ recipientId }),
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && typeof onProgress === "function") {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    });
+
+    xhr.addEventListener("load", () => {
+      let parsed = null;
+      if (xhr.responseText) {
+        try {
+          parsed = JSON.parse(xhr.responseText);
+        } catch {
+          parsed = null;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(parsed);
+        return;
+      }
+      reject(new ApiError(parsed?.message || `Failed to send (${xhr.status})`, xhr.status, parsed?.code || null, parsed));
+    });
+    xhr.addEventListener("error", () =>
+      reject(new ApiError("Unable to reach the server. Please check your connection.", 0, "NETWORK_ERROR"))
+    );
+    xhr.addEventListener("abort", () => reject(new ApiError("Upload cancelled.", 0, "UPLOAD_ABORTED")));
+
+    xhr.send(formData);
   });
+}
 
-// Get messages from a conversation.
-export const getMessages = (token, conversationId) =>
-  request(token, `/conversations/${conversationId}`);
-
-// Send a text message.
-export const sendMessage = (
-  token,
-  conversationId,
-  content
-) =>
-  request(token, `/conversations/${conversationId}`, {
-    method: "POST",
-    body: JSON.stringify({ content }),
-  });
-
-// Send an image or video attachment.
-export const sendAttachment = (
-  token,
-  conversationId,
-  file,
-  caption = ""
-) => {
-  const formData = new FormData();
-
-  formData.append("attachment", file);
-
-  if (caption.trim()) {
-    formData.append("content", caption.trim());
-  }
-
-  return request(token, `/conversations/${conversationId}`, {
-    method: "POST",
-    body: formData,
-  });
+export const listConversations = (token) => request(token, "/conversations");
+export const getUnreadMessageCount = (token) => request(token, "/unread-count");
+export const openConversation = (token, recipientId) =>
+  request(token, "/conversations", { method: "POST", body: JSON.stringify({ recipientId }) });
+export const listMessages = (token, conversationId, { before, limit } = {}) => {
+  const params = new URLSearchParams();
+  if (before) params.set("before", before);
+  if (limit) params.set("limit", String(limit));
+  const query = params.toString();
+  return request(token, `/conversations/${encodeURIComponent(conversationId)}/messages${query ? `?${query}` : ""}`);
 };
-
-// Edit your own text message.
-export const editMessage = (
-  token,
-  conversationId,
-  messageId,
-  content
-) =>
-  request(
-    token,
-    `/${conversationId}/${messageId}`,
-    {
-      method: "PUT",
-      body: JSON.stringify({ content }),
-    }
-  );
-
-// Delete a message for yourself or for everyone.
-export const deleteMessage = (
-  token,
-  conversationId,
-  messageId,
-  deleteType = 'me'
-) =>
-  request(
-    token,
-    `/${conversationId}/${messageId}`,
-    {
-      method: 'DELETE',
-      body: JSON.stringify({ deleteType }),
-    }
-  );
-
-// Mark conversation messages as read.
-export const markMessagesAsRead = (
-  token,
-  conversationId
-) =>
-  request(token, `/conversations/${conversationId}/read`, {
-    method: "PUT",
+export const sendTextMessage = (token, conversationId, text) =>
+  request(token, `/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ text }),
   });
+export const sendImageMessage = (token, conversationId, { text = "", file }, { onProgress } = {}) => {
+  const formData = new FormData();
+  if (text) formData.append("text", text);
+  formData.append("image", file);
+  return sendWithProgress(token, `/conversations/${encodeURIComponent(conversationId)}/messages`, formData, onProgress);
+};
+export const markConversationRead = (token, conversationId) =>
+  request(token, `/conversations/${encodeURIComponent(conversationId)}/read`, { method: "POST" });
+export const getConversationHeader = (token, conversationId) =>
+  request(token, `/conversations/${encodeURIComponent(conversationId)}`);
+/** Permanently deletes the viewer's history with this person. The other person keeps theirs. */
+export const deleteConversation = (token, conversationId) =>
+  request(token, `/conversations/${encodeURIComponent(conversationId)}`, { method: "DELETE" });
 
-// Get total unread message count.
-export const getUnreadCount = (token) =>
-  request(token, "/unread-count");
+export const editMessage = (token, messageId, text) =>
+  request(token, `/messages/${encodeURIComponent(messageId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ text }),
+  });
+/** scope "me" hides the message for the viewer only; "everyone" (sender only) removes it for both. */
+export const deleteMessage = (token, messageId, scope) =>
+  request(token, `/messages/${encodeURIComponent(messageId)}?scope=${scope}`, { method: "DELETE" });
