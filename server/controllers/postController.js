@@ -70,8 +70,8 @@ async function checkPostAccess(postId, currentUser) {
     return { errorStatus: 404, errorMessage: 'Post not found' };
   }
 
-  const author = await User.findById(post.user).select('+blockedUsers isSuspended isVerified isPrivate followers');
-  if (!author || author.isSuspended || !author.isVerified) {
+  const author = await User.findById(post.user).select('+blockedUsers isSuspended isDeactivated isVerified isPrivate followers');
+  if (!author || author.isSuspended || author.isDeactivated || !author.isVerified) {
     return { errorStatus: 404, errorMessage: 'Post not found' };
   }
 
@@ -197,6 +197,7 @@ const getFeed = async (req, res) => {
     const activeAuthors = await User.find({
       _id: { $in: candidateIds },
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
     }).select('_id');
     const allowedIds = activeAuthors.map((u) => u._id);
@@ -261,6 +262,7 @@ const getExplorePosts = async (req, res) => {
     // Private accounts' posts are only visible to their followers (and the owner).
     const eligibleAuthors = await User.find({
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
       _id: { $nin: excludedAuthors },
       $or: [{ isPrivate: false }, { isPrivate: { $exists: false } }, { _id: { $in: me.following || [] } }, { _id: req.user._id }],
@@ -339,6 +341,7 @@ const getUserPosts = async (req, res) => {
     const user = await User.findOne({
       username: req.params.username.toLowerCase(),
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
     }).select('+blockedUsers isPrivate followers');
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
@@ -383,11 +386,11 @@ const getPost = async (req, res) => {
 
     const post = await Post.findById(req.params.id)
       .populate('user', 'name username profileImage')
-      .populate('comments.user', 'name username profileImage isSuspended isVerified');
+      .populate('comments.user', 'name username profileImage isSuspended isDeactivated isVerified');
     if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
 
     const visibleComments = (post.comments || [])
-      .filter((c) => !c.user || (!c.user.isSuspended && c.user.isVerified !== false))
+      .filter((c) => !c.user || (!c.user.isSuspended && !c.user.isDeactivated && c.user.isVerified !== false))
       .map(serializeComment);
 
     return res.json({
@@ -591,6 +594,7 @@ const listPostLikes = async (req, res) => {
     const likers = await User.find({
       _id: { $in: post.likes },
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
       blockedUsers: { $ne: req.user._id },
     }).select('name username profileImage isPrivate');

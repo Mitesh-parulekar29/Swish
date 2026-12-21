@@ -14,6 +14,16 @@ const CampusMember = require('../models/CampusMember');
 const generateToken = require('../utils/generateToken');
 const { authorize } = require('../middleware/authMiddleware');
 
+const { issueVerificationToken } = require('../utils/emailVerification');
+
+// Mints a fresh raw email-verification token (the real one only exists inside the email).
+async function mintEmailToken(email) {
+  const doc = await User.findOne({ email }).select('+emailVerificationToken +emailVerificationExpires');
+  const raw = issueVerificationToken(doc);
+  await doc.save();
+  return raw;
+}
+
 function buildTestMongoUri(baseUri) {
   const url = new URL(baseUri);
   url.pathname = '/swish_phase1_test';
@@ -87,6 +97,7 @@ describe('SWISH Phase 1 Authentication, Authorization & Regression Suite', () =>
     process.env.CAMPUS_VERIFICATION_MODE = 'domain_or_roster';
     process.env.ALLOWED_CAMPUS_DOMAINS = 'campus.test.edu';
     process.env.CORS_ORIGIN = 'http://localhost:5173';
+    process.env.SMTP_HOST = ''; // never send real email from tests
     process.env.AUTH_RATE_LIMIT_MAX = '1000';
     process.env.API_RATE_LIMIT_MAX = '1000';
 
@@ -225,7 +236,7 @@ describe('SWISH Phase 1 Authentication, Authorization & Regression Suite', () =>
     assert.equal(duplicate.status, 409);
   });
 
-  it('requires admin approval before login, claims roster on approval, and removes OTP/email-token routes', async () => {
+  it('requires email verification AND admin approval before login, and claims roster on approval', async () => {
     const admin = await createUserDirect({
       name: 'Approval Admin',
       email: 'approval.admin@campus.test.edu',
@@ -246,9 +257,35 @@ describe('SWISH Phase 1 Authentication, Authorization & Regression Suite', () =>
     });
     assert.equal(regRes.status, 201);
     assert.equal(regRes.body.data.user.isVerified, false);
-    assert.equal(regRes.body.data.emailSent, undefined);
+    assert.equal(regRes.body.data.emailSent, true);
 
-    // Login denied while awaiting admin approval
+    // Step 1: login denied until the email link is used
+    const emailLogin = await api('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'bob@campus.test.edu', password: 'Password123' },
+    });
+    assert.equal(emailLogin.status, 403);
+    assert.equal(emailLogin.body.code, 'EMAIL_NOT_VERIFIED');
+
+    // Bad / malformed tokens are rejected; resend never reveals whether an account exists
+    const badToken = await api('/api/auth/verify-email', { method: 'POST', body: { token: '0'.repeat(64) } });
+    assert.equal(badToken.status, 400);
+    const shortToken = await api('/api/auth/verify-email', { method: 'POST', body: { token: 'abc' } });
+    assert.equal(shortToken.status, 400);
+    const resendKnown = await api('/api/auth/resend-verification', { method: 'POST', body: { email: 'bob@campus.test.edu' } });
+    const resendUnknown = await api('/api/auth/resend-verification', { method: 'POST', body: { email: 'ghost@campus.test.edu' } });
+    assert.equal(resendKnown.status, 200);
+    assert.deepEqual(resendUnknown.body, resendKnown.body);
+
+    // Using the link verifies the email once; the token is single-use
+    const rawToken = await mintEmailToken('bob@campus.test.edu');
+    const verifyMail = await api('/api/auth/verify-email', { method: 'POST', body: { token: rawToken } });
+    assert.equal(verifyMail.status, 200);
+    assert.equal(verifyMail.body.data.approved, false);
+    const reuse = await api('/api/auth/verify-email', { method: 'POST', body: { token: rawToken } });
+    assert.equal(reuse.status, 400);
+
+    // Step 2: still denied while awaiting admin approval
     const unverifiedLogin = await api('/api/auth/login', {
       method: 'POST',
       body: { email: 'bob@campus.test.edu', password: 'Password123' },
@@ -264,10 +301,6 @@ describe('SWISH Phase 1 Authentication, Authorization & Regression Suite', () =>
     const feedBlocked = await api('/api/posts/feed', { token: unverifiedToken });
     assert.equal(feedBlocked.status, 403);
 
-    // Email verification / resend endpoints are removed
-    assert.equal((await api('/api/auth/verify-email', { method: 'POST', body: { token: '0'.repeat(64) } })).status, 404);
-    assert.equal((await api(`/api/auth/verify-email?token=${'0'.repeat(64)}`)).status, 404);
-    assert.equal((await api('/api/auth/resend-verification', { method: 'POST', body: { email: 'bob@campus.test.edu' } })).status, 404);
 
     // Admin approves student account and claims campus roster entry
     const approveRes = await api(`/api/admin/users/${bobDoc._id}/verify`, {
@@ -375,6 +408,116 @@ describe('SWISH Phase 1 Authentication, Authorization & Regression Suite', () =>
 
     const meRes = await api('/api/auth/me', { token: loginRes.body.data.token });
     assert.equal(meRes.status, 200);
+  });
+
+  it('changes password, rejects wrong current password, and revokes older sessions', async () => {
+    const user = await createUserDirect({ name: 'Pat Password', email: 'pat@campus.test.edu' });
+    const oldToken = generateToken(user);
+
+    const wrong = await api('/api/auth/change-password', {
+      method: 'POST',
+      token: oldToken,
+      body: { currentPassword: 'WrongPass123', newPassword: 'NewPassword456' },
+    });
+    assert.equal(wrong.status, 401);
+
+    const weak = await api('/api/auth/change-password', {
+      method: 'POST',
+      token: oldToken,
+      body: { currentPassword: 'Password123', newPassword: 'short' },
+    });
+    assert.equal(weak.status, 400);
+
+    const same = await api('/api/auth/change-password', {
+      method: 'POST',
+      token: oldToken,
+      body: { currentPassword: 'Password123', newPassword: 'Password123' },
+    });
+    assert.equal(same.status, 400);
+
+    const ok = await api('/api/auth/change-password', {
+      method: 'POST',
+      token: oldToken,
+      body: { currentPassword: 'Password123', newPassword: 'NewPassword456' },
+    });
+    assert.equal(ok.status, 200);
+    assert.ok(ok.body.data.token);
+
+    // Old session is revoked, the fresh one works, and only the new password logs in
+    assert.equal((await api('/api/auth/me', { token: oldToken })).status, 401);
+    assert.equal((await api('/api/auth/me', { token: ok.body.data.token })).status, 200);
+    const oldLogin = await api('/api/auth/login', { method: 'POST', body: { email: 'pat@campus.test.edu', password: 'Password123' } });
+    assert.equal(oldLogin.status, 401);
+    const newLogin = await api('/api/auth/login', { method: 'POST', body: { email: 'pat@campus.test.edu', password: 'NewPassword456' } });
+    assert.equal(newLogin.status, 200);
+
+    // No token -> blocked
+    const anon = await api('/api/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword: 'x', newPassword: 'NewPassword789' },
+    });
+    assert.equal(anon.status, 401);
+  });
+
+  it('lets a user deactivate (reversible) or permanently delete their account', async () => {
+    const alice = await createUserDirect({ name: 'Alice Leaving', email: 'alice.leaving@campus.test.edu' });
+    const bob = await createUserDirect({ name: 'Bob Staying', email: 'bob.staying@campus.test.edu' });
+    const aliceToken = generateToken(alice);
+    const bobToken = generateToken(bob);
+
+    const bobPost = await Post.create({
+      user: bob._id,
+      caption: 'Bob post',
+      likes: [alice._id],
+      comments: [{ user: alice._id, text: 'Nice one' }],
+    });
+    const alicePost = await Post.create({ user: alice._id, caption: 'Alice post' });
+    await User.updateOne({ _id: bob._id }, { $addToSet: { following: alice._id } });
+    await User.updateOne({ _id: alice._id }, { $addToSet: { followers: bob._id } });
+
+    // Both actions need the right password; delete also needs the typed word
+    const wrongPw = await api('/api/auth/deactivate', { method: 'POST', token: aliceToken, body: { password: 'Nope12345' } });
+    assert.equal(wrongPw.status, 401);
+    const noWord = await api('/api/auth/delete-account', { method: 'POST', token: aliceToken, body: { password: 'Password123' } });
+    assert.equal(noWord.status, 400);
+    const anon = await api('/api/auth/deactivate', { method: 'POST', body: { password: 'Password123' } });
+    assert.equal(anon.status, 401);
+
+    // Deactivate: signed out everywhere, hidden from others
+    const deact = await api('/api/auth/deactivate', { method: 'POST', token: aliceToken, body: { password: 'Password123' } });
+    assert.equal(deact.status, 200);
+    assert.equal((await api('/api/auth/me', { token: aliceToken })).status, 401);
+    assert.equal((await api(`/api/users/${alice._id}/followers`, { token: bobToken })).status, 404);
+    assert.ok(await Post.findById(alicePost._id), 'deactivation must not delete data');
+
+    // Signing in reactivates
+    const back = await api('/api/auth/login', { method: 'POST', body: { email: 'alice.leaving@campus.test.edu', password: 'Password123' } });
+    assert.equal(back.status, 200);
+    assert.equal(back.body.data.reactivated, true);
+    assert.equal((await api(`/api/users/${alice._id}/followers`, { token: bobToken })).status, 200);
+
+    // Delete: everything of theirs goes, other people's data stays consistent
+    const del = await api('/api/auth/delete-account', {
+      method: 'POST',
+      token: back.body.data.token,
+      body: { password: 'Password123', confirmation: 'DELETE' },
+    });
+    assert.equal(del.status, 200);
+    assert.equal(await User.findById(alice._id), null);
+    assert.equal(await Post.findById(alicePost._id), null);
+    const bobPostAfter = await Post.findById(bobPost._id);
+    assert.equal(bobPostAfter.likes.length, 0);
+    assert.equal(bobPostAfter.comments.length, 0);
+    const bobAfter = await User.findById(bob._id);
+    assert.equal(bobAfter.following.length, 0);
+    const gone = await api('/api/auth/login', { method: 'POST', body: { email: 'alice.leaving@campus.test.edu', password: 'Password123' } });
+    assert.equal(gone.status, 401);
+
+    // The only active admin cannot leave
+    const admin = await createUserDirect({ name: 'Solo Admin', email: 'solo.admin@campus.test.edu', role: 'admin' });
+    const lastAdmin = await api('/api/auth/deactivate', { method: 'POST', token: generateToken(admin), body: { password: 'Password123' } });
+    assert.equal(lastAdmin.status, 409);
+    assert.equal(lastAdmin.body.code, 'LAST_ADMIN');
   });
 
   it('enforces RBAC for student, faculty, and admin roles and secures admin provisioning', async () => {

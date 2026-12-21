@@ -1,5 +1,6 @@
 require('dotenv').config();
 const path = require('path');
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -12,6 +13,7 @@ const postRoutes = require('./routes/postRoutes');
 const userRoutes = require('./routes/userRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const messageRoutes = require('./routes/messageRoutes');
+const initializeSocket = require('./socket');
 
 const app = express();
 
@@ -153,7 +155,10 @@ async function startServer() {
   await connectDB();
 
   const PORT = process.env.PORT || 5000;
-  app.listen(PORT, () => {
+  const server = http.createServer(app);
+  // Live messaging: controllers emit through app.get('io'); REST polling on the client is the fallback.
+  app.set('io', initializeSocket(server));
+  server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
 }

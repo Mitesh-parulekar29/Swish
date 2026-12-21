@@ -12,6 +12,7 @@ import {
   editMessage,
   deleteMessage,
 } from "../features/messages/messagesApi";
+import { connectSocket } from "../features/messages/socketService";
 import { resolveMediaUrl } from "../utils/mediaUrl";
 import Avatar from "../components/Avatar";
 import SocialIcon from "../components/SocialIcon";
@@ -23,6 +24,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_TEXT = 2000;
 const INBOX_POLL_MS = 15000;
 const THREAD_POLL_MS = 8000;
+const LIVE_EVENTS = ["message:new", "message:updated", "message:deleted"];
 
 function formatTime(value) {
   if (!value) return "";
@@ -185,9 +187,18 @@ function Thread({ conversationId, token, onMarkedRead, onRemoved, onChanged, log
 
     load(false);
     const timer = setInterval(() => load(true), THREAD_POLL_MS);
+
+    // Live updates: the server only sends ids, we re-fetch through the authorised REST endpoint.
+    const socket = connectSocket(token);
+    const onLive = (payload) => {
+      if (payload?.conversationId === conversationId) load(true);
+    };
+    LIVE_EVENTS.forEach((event) => socket?.on(event, onLive));
+
     return () => {
       active = false;
       clearInterval(timer);
+      LIVE_EVENTS.forEach((event) => socket?.off(event, onLive));
     };
   }, [token, conversationId, reloadKey, handleAuthError, onMarkedRead]);
 
@@ -593,12 +604,18 @@ export default function Messages() {
     };
     const first = setTimeout(tick, 0);
     const timer = setInterval(tick, INBOX_POLL_MS);
+
+    // Refresh the inbox the moment a message arrives, edits or is deleted.
+    const socket = connectSocket(token);
+    LIVE_EVENTS.forEach((event) => socket?.on(event, tick));
+
     return () => {
       active = false;
       clearTimeout(first);
       clearInterval(timer);
+      LIVE_EVENTS.forEach((event) => socket?.off(event, tick));
     };
-  }, [refreshList, listReload]);
+  }, [refreshList, listReload, token]);
 
   const handleMarkedRead = useCallback(
     async (id) => {

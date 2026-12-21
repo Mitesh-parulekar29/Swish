@@ -81,6 +81,14 @@ async function authenticateRequest(req, res, next, { allowUnverified = false } =
       });
     }
 
+    if (user.isDeactivated) {
+      return res.status(401).json({
+        success: false,
+        code: 'ACCOUNT_DEACTIVATED',
+        message: 'This account is deactivated. Sign in again to reactivate it',
+      });
+    }
+
     if (!allowUnverified && !user.isVerified) {
       return res.status(403).json({
         success: false,

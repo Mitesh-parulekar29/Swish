@@ -1,7 +1,8 @@
 
 import { io } from "socket.io-client";
+import { API_BASE } from "../../utils/apiClient";
 
-const SOCKET_URL = "http://localhost:5000";
+const SOCKET_URL = API_BASE;
 
 let socket = null;
 
@@ -26,18 +27,7 @@ export function connectSocket(token) {
     reconnectionDelay: 1000,
   });
 
-  socket.on("connect", () => {
-    console.log("Swish Socket connected:", socket.id);
-  });
-
-  socket.on("connect_error", (error) => {
-    console.error("Socket connection error:", error.message);
-  });
-
-  socket.on("disconnect", (reason) => {
-    console.log("Swish Socket disconnected:", reason);
-  });
-
+  // Failures are non-fatal: the Messages page keeps polling as a fallback.
   return socket;
 }
 

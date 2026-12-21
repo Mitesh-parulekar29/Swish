@@ -155,6 +155,41 @@ function validateLoginInput(req, res, next) {
   return next();
 }
 
+function validateChangePasswordInput(req, res, next) {
+  if (!isPlainObject(req.body)) {
+    return res.status(400).json({ success: false, message: 'Invalid request payload' });
+  }
+  const { currentPassword, newPassword } = req.body;
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 128) {
+    return res.status(400).json({ success: false, message: 'Current password is required' });
+  }
+  const problem = validatePasswordStrength(newPassword);
+  if (problem) {
+    return res.status(400).json({ success: false, message: problem });
+  }
+  if (newPassword === currentPassword) {
+    return res.status(400).json({ success: false, message: 'New password must be different from the current one' });
+  }
+  req.validatedBody = { currentPassword, newPassword };
+  return next();
+}
+
+// Shared by deactivate + delete: both require the current password; delete also needs the typed word.
+const validateAccountActionInput = (requireConfirmWord) => (req, res, next) => {
+  if (!isPlainObject(req.body)) {
+    return res.status(400).json({ success: false, message: 'Invalid request payload' });
+  }
+  const { password, confirmation } = req.body;
+  if (typeof password !== 'string' || !password || password.length > 128) {
+    return res.status(400).json({ success: false, message: 'Password is required' });
+  }
+  if (requireConfirmWord && confirmation !== 'DELETE') {
+    return res.status(400).json({ success: false, message: 'Type DELETE to confirm account deletion' });
+  }
+  req.validatedBody = { password };
+  return next();
+};
+
 module.exports = {
   EMAIL_REGEX,
   isPlainObject,
@@ -162,4 +197,6 @@ module.exports = {
   validateNameAndEmail,
   validateRegisterInput,
   validateLoginInput,
+  validateChangePasswordInput,
+  validateAccountActionInput,
 };

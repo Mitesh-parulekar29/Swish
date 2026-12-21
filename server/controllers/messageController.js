@@ -12,6 +12,17 @@ const MAX_PAGE_SIZE = 50;
 
 const pairKeyFor = (a, b) => [String(a), String(b)].sort().join(':');
 const mapGet = (map, key) => (map && typeof map.get === 'function' ? map.get(String(key)) : undefined);
+// Tells both participants' open tabs that a conversation changed. The payload is only ids:
+// clients re-fetch through the normal authorised REST endpoints, so no message content leaks via sockets.
+const emitMessageEvent = (req, event, conversation, messageId) => {
+  const io = req.app.get('io');
+  if (!io) return;
+  const payload = { conversationId: String(conversation._id), messageId: String(messageId) };
+  for (const participant of conversation.participants || []) {
+    io.to(`user:${String(participant)}`).emit(event, payload);
+  }
+};
+
 const previewFor = (message) => (message.text ? message.text.slice(0, 140) : '📷 Photo');
 
 function serializeAttachment(att) {
@@ -66,7 +77,7 @@ function isHiddenFrom(message, conversation, viewerId) {
  * be blocked in either direction. Participant checks are enforced separately per request.
  */
 async function assertCanMessage(sender, recipient) {
-  if (!recipient || recipient.isSuspended || !recipient.isVerified) {
+  if (!recipient || recipient.isSuspended || recipient.isDeactivated || !recipient.isVerified) {
     return { status: 404, message: 'User not found' };
   }
   if (hasId(sender.blockedUsers, recipient._id) || hasId(recipient.blockedUsers, sender._id)) {
@@ -138,7 +149,7 @@ const listConversations = async (req, res) => {
     const conversations = await Conversation.find({ participants: req.user._id })
       .sort({ lastMessageAt: -1, _id: -1 })
       .limit(100)
-      .populate('participants', 'name username profileImage isSuspended isVerified blockedUsers');
+      .populate('participants', 'name username profileImage isSuspended isDeactivated isVerified blockedUsers');
 
     const myId = String(req.user._id);
     const me = await User.findById(req.user._id).select('blockedUsers');
@@ -148,7 +159,7 @@ const listConversations = async (req, res) => {
     const items = [];
     for (const c of conversations) {
       const other = c.participants.find((p) => String(p._id) !== myId);
-      if (!other || other.isSuspended || !other.isVerified || hiddenIds.has(String(other._id))) continue;
+      if (!other || other.isSuspended || other.isDeactivated || !other.isVerified || hiddenIds.has(String(other._id))) continue;
 
       // The preview comes from the newest message this viewer can still see, so content
       // they deleted never shows up in their inbox.
@@ -269,7 +280,7 @@ const getConversationHeader = async (req, res) => {
     const otherId = otherParticipant(conversation, req.user._id);
     const [me, otherUser] = await Promise.all([
       User.findById(req.user._id).select('+blockedUsers'),
-      User.findById(otherId).select('+blockedUsers isSuspended isVerified name username profileImage'),
+      User.findById(otherId).select('+blockedUsers isSuspended isDeactivated isVerified name username profileImage'),
     ]);
     const denied = await assertCanMessage(me, otherUser);
     if (denied) return res.status(404).json({ success: false, message: 'Conversation not found' });
@@ -299,7 +310,7 @@ const listMessages = async (req, res) => {
 
     const other = otherParticipant(conversation, req.user._id);
     // Listing plain fields makes this an inclusion projection, so the display fields must be listed too.
-    const otherUser = await User.findById(other).select('+blockedUsers isSuspended isVerified name username profileImage');
+    const otherUser = await User.findById(other).select('+blockedUsers isSuspended isDeactivated isVerified name username profileImage');
     const me = await User.findById(req.user._id).select('+blockedUsers');
     const denied = await assertCanMessage(me, otherUser);
     if (denied) return res.status(denied.status).json({ success: false, message: 'Conversation not found' });
@@ -385,7 +396,7 @@ const sendMessage = async (req, res) => {
     const recipientId = otherParticipant(conversation, req.user._id);
     const [me, recipient] = await Promise.all([
       User.findById(req.user._id).select('+blockedUsers'),
-      User.findById(recipientId).select('+blockedUsers isSuspended isVerified'),
+      User.findById(recipientId).select('+blockedUsers isSuspended isDeactivated isVerified'),
     ]);
     const denied = await assertCanMessage(me, recipient);
     if (denied) return res.status(denied.status).json({ success: false, message: 'You cannot message this user' });
@@ -446,6 +457,8 @@ const sendMessage = async (req, res) => {
       type: 'message',
       commentExcerpt: preview,
     });
+
+    emitMessageEvent(req, 'message:new', conversation, message._id);
 
     return res.status(201).json({
       success: true,
@@ -553,6 +566,8 @@ const editMessage = async (req, res) => {
     await message.save();
     await refreshConversationPreview(conversation._id);
 
+    emitMessageEvent(req, 'message:updated', conversation, message._id);
+
     return res.json({ success: true, data: { message: serializeMessage(message, req.user._id) } });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to edit message' });
@@ -600,6 +615,8 @@ const deleteMessage = async (req, res) => {
       if (publicId) await deleteImageByPublicId(publicId);
       await refreshConversationPreview(conversation._id);
       await purgeFullyHiddenMessages(conversation._id);
+
+      emitMessageEvent(req, 'message:deleted', conversation, messageId);
 
       return res.json({ success: true, message: 'Message deleted', data: { messageId, scope } });
     }

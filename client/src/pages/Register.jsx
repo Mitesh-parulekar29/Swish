@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getVerificationConfig, registerUser } from "../features/auth/authApi";
+import { getVerificationConfig, registerUser, resendVerification } from "../features/auth/authApi";
 import "./Home.css";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -17,6 +17,7 @@ function Register() {
   const [error, setError] = useState("");
   const [submittedResult, setSubmittedResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [resendState, setResendState] = useState({ busy: false, message: "" });
 
   useEffect(() => {
     let active = true;
@@ -87,18 +88,39 @@ function Register() {
     }
   }
 
+  async function handleResend() {
+    if (resendState.busy) return;
+    setResendState({ busy: true, message: "" });
+    try {
+      const res = await resendVerification(form.email.trim().toLowerCase());
+      setResendState({ busy: false, message: res.message });
+    } catch (err) {
+      setResendState({ busy: false, message: err.message || "Could not resend the email." });
+    }
+  }
+
   if (submittedResult) {
     return (
       <div className="auth-page fade-in">
         <div className="auth-box">
           <div className="auth-brand">swish</div>
-          <h1>Account pending approval.</h1>
+          <h1>Check your email.</h1>
           <p className="auth-subtitle">{submittedResult.message}</p>
           <div className="auth-info">
-            <p>An administrator must approve your campus account before you can sign in.</p>
+            <p>
+              Two steps before you can sign in: confirm your email with the link we sent, then
+              wait for an administrator to approve your campus account.
+            </p>
           </div>
+          {resendState.message && <p className="auth-success">{resendState.message}</p>}
           <p className="auth-switch">
-            Already approved? <Link to="/login">Sign in</Link>
+            Didn&apos;t get it?{" "}
+            <button type="button" className="auth-link-button" onClick={handleResend} disabled={resendState.busy}>
+              {resendState.busy ? "Sending..." : "Resend link"}
+            </button>
+          </p>
+          <p className="auth-switch">
+            Already verified and approved? <Link to="/login">Sign in</Link>
           </p>
         </div>
       </div>

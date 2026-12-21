@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 
 const User = require('./models/User');
+const { getJwtSecret } = require('./utils/generateToken');
 const Conversation = require('./models/Conversation');
 
 const allowedOrigins = (
@@ -51,18 +52,27 @@ const initializeSocket = (httpServer) => {
         return next(new Error('Authentication token missing'));
       }
 
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
 
       if (!decoded.id || !mongoose.Types.ObjectId.isValid(decoded.id)) {
         return next(new Error('Invalid authentication token'));
       }
 
       const user = await User.findById(decoded.id).select(
-        '_id username isSuspended'
+        '_id username isSuspended isVerified tokenVersion'
       );
 
       if (!user) {
         return next(new Error('User not found'));
+      }
+
+      const decodedVersion = Number.isInteger(decoded.tv) ? decoded.tv : 0;
+      if (decodedVersion !== (user.tokenVersion || 0)) {
+        return next(new Error('Session is no longer valid'));
+      }
+
+      if (!user.isVerified) {
+        return next(new Error('Account not verified'));
       }
 
       if (user.isSuspended) {
