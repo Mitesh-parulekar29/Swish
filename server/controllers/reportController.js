@@ -53,8 +53,8 @@ const reportPost = async (req, res) => {
       });
     }
 
-    const author = await User.findById(post.user).select('username isSuspended isVerified blockedUsers');
-    if (!author || author.isSuspended || !author.isVerified) {
+    const author = await User.findById(post.user).select('username isSuspended isDeactivated isVerified blockedUsers');
+    if (!author || author.isSuspended || author.isDeactivated || !author.isVerified) {
       return res.status(404).json({ success: false, message: 'Post not found' });
     }
 

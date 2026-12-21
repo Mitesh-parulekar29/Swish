@@ -32,6 +32,8 @@ const PRIVILEGED_FIELDS = new Set([
   'password',
   'tokenVersion',
   'isSuspended',
+  'isDeactivated',
+  'deactivatedAt',
   'suspendedReason',
   'postsCount',
   'followers',
@@ -314,6 +316,7 @@ const searchUsers = async (req, res) => {
       _id: { $nin: excludedIds },
       blockedUsers: { $ne: req.user._id },
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
       $or: [
         { username: { $regex: safePattern, $options: 'i' } },
@@ -337,6 +340,7 @@ const getSuggestions = async (req, res) => {
       _id: { $nin: excluded },
       blockedUsers: { $ne: req.user._id },
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
     })
       .sort({ createdAt: -1 })
@@ -391,6 +395,7 @@ const getUserByUsername = async (req, res) => {
     const user = await User.findOne({
       username: req.params.username.toLowerCase(),
       isSuspended: false,
+      isDeactivated: { $ne: true },
       isVerified: true,
     }).select('+blockedUsers');
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
@@ -427,7 +432,7 @@ const followUser = async (req, res) => {
       User.findById(req.user._id).select('+blockedUsers'),
       User.findById(req.params.id).select('+blockedUsers'),
     ]);
-    if (!target || target.isSuspended || !target.isVerified) {
+    if (!target || target.isSuspended || target.isDeactivated || !target.isVerified) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     if (isBlockedBetween(me, target)) {
@@ -567,10 +572,10 @@ const listIncomingFollowRequests = async (req, res) => {
     const requests = await FollowRequest.find({ target: req.user._id, status: 'pending' })
       .sort({ createdAt: -1 })
       .limit(100)
-      .populate('requester', 'name username profileImage isSuspended isVerified blockedUsers');
+      .populate('requester', 'name username profileImage isSuspended isDeactivated isVerified blockedUsers');
 
     const visible = requests
-      .filter((r) => r.requester && !r.requester.isSuspended && r.requester.isVerified)
+      .filter((r) => r.requester && !r.requester.isSuspended && !r.requester.isDeactivated && r.requester.isVerified)
       .filter((r) => !isBlockedBetween(req.user, r.requester))
       .map((r) => ({
         id: r._id,
@@ -650,8 +655,8 @@ async function loadRelationList(req, res, field) {
     return res.status(400).json({ success: false, message: 'Invalid user ID' });
   }
   // `followers` must be selected too: the relationship check needs it to know who is an accepted follower.
-  const user = await User.findById(req.params.id).select(`followers ${field} isPrivate isSuspended isVerified blockedUsers`);
-  if (!user || user.isSuspended || !user.isVerified) {
+  const user = await User.findById(req.params.id).select(`followers ${field} isPrivate isSuspended isDeactivated isVerified blockedUsers`);
+  if (!user || user.isSuspended || user.isDeactivated || !user.isVerified) {
     return res.status(404).json({ success: false, message: 'User not found' });
   }
   const viewer = await User.findById(req.user._id).select('following followers blockedUsers');
@@ -674,7 +679,7 @@ async function loadRelationList(req, res, field) {
 
   const populated = await User.findById(req.params.id).populate({
     path: field,
-    match: { isSuspended: false, isVerified: true },
+    match: { isSuspended: false, isDeactivated: { $ne: true }, isVerified: true },
     select: 'name username profileImage isPrivate blockedUsers',
   });
   const visible = (populated[field] || [])
@@ -742,7 +747,7 @@ const listBlockedUsers = async (req, res) => {
   try {
     const me = await User.findById(req.user._id).select('blockedUsers').populate({
       path: 'blockedUsers',
-      select: 'name username profileImage isSuspended',
+      select: 'name username profileImage isSuspended isDeactivated',
     });
     const users = (me?.blockedUsers || []).filter(Boolean).map((u) => ({
       id: u._id,

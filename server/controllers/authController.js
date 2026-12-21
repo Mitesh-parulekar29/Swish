@@ -3,6 +3,12 @@ const CampusMember = require('../models/CampusMember');
 const generateToken = require('../utils/generateToken');
 const generateUsername = require('../utils/generateUsername');
 const {
+  hashToken,
+  issueVerificationToken,
+  sendVerificationEmail,
+} = require('../utils/emailVerification');
+const { hasAnotherActiveAdmin, purgeUserAccount } = require('../utils/accountDeletion');
+const {
   getAllowedDomains,
   getVerificationMode,
   isEmailDomainAllowed,
@@ -23,8 +29,11 @@ const register = async (req, res) => {
   try {
     const { name, email, password, requestedRole, department, course, batch } = req.validatedBody;
 
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
+    const existingUser = await User.findOne({ email }).select(
+      '+emailVerificationToken +emailVerificationExpires'
+    );
+    // An earlier signup that never confirmed its email (and was never approved) may retry below.
+    if (existingUser && (existingUser.emailVerified !== false || existingUser.isVerified)) {
       return res.status(409).json({
         success: false,
         message: 'An account with this email already exists',
@@ -88,27 +97,49 @@ const register = async (req, res) => {
 
     const username = await generateUsername(email);
 
-    const user = await User.create({
+    const fields = {
       name,
-      email,
       password,
       role: assignedRole,
-      username,
       department: department ?? rosterMember?.department ?? '',
       course: course ?? '',
       batch: batch ?? '',
       isVerified: false,
       verificationStatus: 'pending',
       verificationMethod,
-    });
+      emailVerified: false,
+    };
+
+    let user;
+    if (existingUser) {
+      user = existingUser;
+      Object.assign(user, fields);
+    } else {
+      user = new User({ ...fields, email, username });
+    }
+
+    const rawToken = issueVerificationToken(user);
+    await user.save();
+
+    let emailSent = true;
+    try {
+      await sendVerificationEmail(user, rawToken);
+    } catch (mailError) {
+      emailSent = false;
+      console.error('VERIFICATION EMAIL ERROR:', mailError.message);
+    }
 
     return res.status(201).json({
       success: true,
-      message: 'Registration submitted. An administrator must approve your campus account before you can sign in.',
+      message: emailSent
+        ? 'Registration submitted. Verify your email using the link we sent, then wait for an administrator to approve your campus account.'
+        : 'Registration submitted, but the verification email could not be sent. Use "Resend link" on the sign-in page.',
       data: {
         user: user.toPublicJSON({ includeEmail: true }),
         verificationRequired: true,
         verificationMethod,
+        emailVerificationRequired: true,
+        emailSent,
       },
     });
   } catch (error) {
@@ -159,12 +190,27 @@ const login = async (req, res) => {
       });
     }
 
+    if (user.emailVerified === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Please verify your email using the link we sent before signing in',
+      });
+    }
+
     if (!user.isVerified) {
       return res.status(403).json({
         success: false,
         code: 'ACCOUNT_UNVERIFIED',
         message: 'Your campus account must be approved by an administrator before logging in',
       });
+    }
+
+    // Signing in is how a self-deactivated account comes back.
+    const reactivated = Boolean(user.isDeactivated);
+    if (reactivated) {
+      user.isDeactivated = false;
+      user.deactivatedAt = null;
     }
 
     user.lastActiveAt = new Date();
@@ -174,9 +220,10 @@ const login = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Login successful',
+      message: reactivated ? 'Welcome back! Your account has been reactivated' : 'Login successful',
       data: {
         token,
+        reactivated,
         user: user.toPublicJSON({ includeEmail: true }),
       },
     });
@@ -220,10 +267,180 @@ const getMe = async (req, res) => {
   });
 };
 
+// POST /api/auth/verify-email   { token }
+const verifyEmail = async (req, res) => {
+  try {
+    const token = req.body?.token;
+    if (typeof token !== 'string' || token.length < 20 || token.length > 200) {
+      return res.status(400).json({ success: false, message: 'Invalid verification link' });
+    }
+
+    const user = await User.findOne({
+      emailVerificationToken: hashToken(token),
+      emailVerificationExpires: { $gt: new Date() },
+    }).select('+emailVerificationToken +emailVerificationExpires');
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: 'This verification link is invalid or has expired',
+      });
+    }
+
+    user.emailVerified = true;
+    user.emailVerificationToken = undefined;
+    user.emailVerificationExpires = undefined;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: user.isVerified
+        ? 'Email verified. You can now sign in.'
+        : 'Email verified. An administrator still needs to approve your campus account before you can sign in.',
+      data: { approved: Boolean(user.isVerified) },
+    });
+  } catch (error) {
+    console.error('VERIFY EMAIL ERROR:', error.message);
+    return res.status(500).json({ success: false, message: 'Something went wrong while verifying' });
+  }
+};
+
+// POST /api/auth/resend-verification   { email }
+// Answers identically for every input so it cannot be used to discover registered emails.
+const resendVerification = async (req, res) => {
+  const generic = {
+    success: true,
+    message: 'If that account exists and still needs verification, a new link has been sent.',
+  };
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+    if (!email || email.length > 254) return res.status(200).json(generic);
+
+    const user = await User.findOne({ email }).select(
+      '+emailVerificationToken +emailVerificationExpires'
+    );
+    if (!user || user.emailVerified !== false || user.isSuspended) {
+      return res.status(200).json(generic);
+    }
+
+    const rawToken = issueVerificationToken(user);
+    await user.save();
+    await sendVerificationEmail(user, rawToken);
+
+    return res.status(200).json(generic);
+  } catch (error) {
+    console.error('RESEND VERIFICATION ERROR:', error.message);
+    return res.status(200).json(generic);
+  }
+};
+
+// POST /api/auth/change-password   { currentPassword, newPassword }
+// Revokes every older session (tokenVersion bump) and returns a fresh token for this one.
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.validatedBody;
+
+    const user = await User.findById(req.user._id).select('+password');
+    if (!user || !(await user.comparePassword(currentPassword))) {
+      return res.status(401).json({
+        success: false,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Current password is incorrect',
+      });
+    }
+
+    user.password = newPassword;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password updated',
+      data: { token: generateToken(user) },
+    });
+  } catch (error) {
+    console.error('CHANGE PASSWORD ERROR:', error.message);
+    return res.status(500).json({ success: false, message: 'Failed to update password' });
+  }
+};
+
+// Re-checks the password and the last-admin rule shared by deactivate + delete.
+const confirmAccountAction = async (req, res) => {
+  const user = await User.findById(req.user._id).select('+password');
+  if (!user || !(await user.comparePassword(req.validatedBody.password))) {
+    res.status(401).json({
+      success: false,
+      code: 'INVALID_CREDENTIALS',
+      message: 'Password is incorrect',
+    });
+    return null;
+  }
+  if (user.role === 'admin' && !(await hasAnotherActiveAdmin(user._id))) {
+    res.status(409).json({
+      success: false,
+      code: 'LAST_ADMIN',
+      message: 'You are the only active administrator. Make another admin before leaving.',
+    });
+    return null;
+  }
+  return user;
+};
+
+// Signs the user out on every device, including live socket connections.
+const endAllSessions = (req, userId) => {
+  req.app.get('io')?.in(`user:${String(userId)}`).disconnectSockets(true);
+};
+
+// POST /api/auth/deactivate   { password }
+const deactivateAccount = async (req, res) => {
+  try {
+    const user = await confirmAccountAction(req, res);
+    if (!user) return undefined;
+
+    user.isDeactivated = true;
+    user.deactivatedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+    endAllSessions(req, user._id);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Account deactivated. Sign in any time to reactivate it.',
+    });
+  } catch (error) {
+    console.error('DEACTIVATE ERROR:', error.message);
+    return res.status(500).json({ success: false, message: 'Failed to deactivate account' });
+  }
+};
+
+// POST /api/auth/delete-account   { password, confirmation: 'DELETE' }
+const deleteAccount = async (req, res) => {
+  try {
+    const user = await confirmAccountAction(req, res);
+    if (!user) return undefined;
+
+    await purgeUserAccount(user);
+    endAllSessions(req, user._id);
+
+    return res.status(200).json({ success: true, message: 'Your account has been permanently deleted.' });
+  } catch (error) {
+    console.error('DELETE ACCOUNT ERROR:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to delete account completely. Please try again.',
+    });
+  }
+};
+
 module.exports = {
   getVerificationConfig,
   register,
   login,
   logout,
   getMe,
+  verifyEmail,
+  resendVerification,
+  changePassword,
+  deactivateAccount,
+  deleteAccount,
 };

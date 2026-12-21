@@ -9,7 +9,8 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true
 
 process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.API_RATE_LIMIT_MAX = '1000';
-process.env.AUTH_RATE_LIMIT_MAX = '1000';
+process.env.SMTP_HOST = ''; // never send real email from tests
+    process.env.AUTH_RATE_LIMIT_MAX = '1000';
 
 const app = require('../server');
 const User = require('../models/User');
@@ -17,6 +18,7 @@ const Post = require('../models/Post');
 const Report = require('../models/Report');
 const Notification = require('../models/Notification');
 const CampusMember = require('../models/CampusMember');
+const { issueVerificationToken } = require('../utils/emailVerification');
 const { POSTS_UPLOAD_DIR } = require('../middleware/uploadMiddleware');
 
 function buildTestMongoUri(baseUri) {
@@ -200,7 +202,23 @@ describe('SWISH Phase 10 - End-to-End Acceptance & Server Resilience Suite (AC-0
       body: { email: 'student.ac@campus.edu', password: 'Password123' },
     });
     assert.equal(blockedLogin.status, 403);
-    assert.equal(blockedLogin.body.code, 'ACCOUNT_UNVERIFIED');
+    assert.equal(blockedLogin.body.code, 'EMAIL_NOT_VERIFIED');
+
+    // Confirm the email (token minted directly; the real one is only in the email), still needs approval
+    const studentDoc = await User.findOne({ email: 'student.ac@campus.edu' }).select(
+      '+emailVerificationToken +emailVerificationExpires'
+    );
+    const rawEmailToken = issueVerificationToken(studentDoc);
+    await studentDoc.save();
+    const emailOk = await api('/api/auth/verify-email', { method: 'POST', body: { token: rawEmailToken } });
+    assert.equal(emailOk.status, 200);
+
+    const stillBlocked = await api('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'student.ac@campus.edu', password: 'Password123' },
+    });
+    assert.equal(stillBlocked.status, 403);
+    assert.equal(stillBlocked.body.code, 'ACCOUNT_UNVERIFIED');
 
     // Provision verified actors (Admin verifies Student One; Faculty & Student Two join)
     const { token: adminToken } = await createVerifiedUser({

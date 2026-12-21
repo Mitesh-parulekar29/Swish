@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentUser, logoutUser } from "./authApi";
 import { AuthContext } from "./authContext";
+import { disconnectSocket } from "../messages/socketService";
 
 const TOKEN_STORAGE_KEY = "swish_token";
 
@@ -103,6 +104,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     const activeToken = token || localStorage.getItem(TOKEN_STORAGE_KEY);
     skipFetchForTokenRef.current = null;
+    disconnectSocket();
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);

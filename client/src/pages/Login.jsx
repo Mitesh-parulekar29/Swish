@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { loginUser } from "../features/auth/authApi";
+import { loginUser, resendVerification } from "../features/auth/authApi";
+import { useToast } from "../features/toast/ToastContext";
 import { useAuth } from "../features/auth/authContext";
 import "./Home.css";
 
@@ -9,8 +10,12 @@ function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsEmailVerify, setNeedsEmailVerify] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
+  const [resending, setResending] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -23,16 +28,34 @@ function Login() {
     }
 
     setError("");
+    setNeedsEmailVerify(false);
+    setResendMessage("");
     setLoading(true);
 
     try {
       const result = await loginUser({ email: trimmedEmail, password });
       login(result.data.token, result.data.user);
+      if (result.data.reactivated) toast.success("Welcome back! Your account has been reactivated.");
       navigate("/home", { replace: true });
     } catch (err) {
+      if (err?.code === "EMAIL_NOT_VERIFIED") setNeedsEmailVerify(true);
       setError(err.message || "Login failed");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleResend() {
+    if (resending) return;
+    setResending(true);
+    setResendMessage("");
+    try {
+      const res = await resendVerification(email.trim().toLowerCase());
+      setResendMessage(res.message);
+    } catch (err) {
+      setResendMessage(err.message || "Could not resend the email.");
+    } finally {
+      setResending(false);
     }
   }
 
@@ -66,6 +89,16 @@ function Login() {
           />
 
           {error && <p className="auth-error" role="alert">{error}</p>}
+
+          {needsEmailVerify && (
+            <p className="auth-info">
+              Didn&apos;t get the email?{" "}
+              <button type="button" className="auth-link-button" onClick={handleResend} disabled={resending}>
+                {resending ? "Sending..." : "Resend link"}
+              </button>
+            </p>
+          )}
+          {resendMessage && <p className="auth-success">{resendMessage}</p>}
 
           <button type="submit" disabled={loading} className={loading ? "loading" : ""}>
             {loading ? "Signing in..." : "Sign in"}

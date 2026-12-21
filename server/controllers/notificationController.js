@@ -81,6 +81,7 @@ async function buildEligibleNotificationFilter(currentUser) {
       ? User.find({
           _id: { $in: distinctActorIds, $nin: blockedIds },
           isSuspended: { $ne: true },
+          isDeactivated: { $ne: true },
           isVerified: true,
           blockedUsers: { $ne: currentUser._id },
         })

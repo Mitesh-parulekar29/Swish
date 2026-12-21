@@ -39,6 +39,12 @@ const userSchema = new mongoose.Schema(
     verificationStatus: { type: String, enum: VERIFICATION_STATUSES, default: 'pending', index: true },
     verificationMethod: { type: String, enum: VERIFICATION_METHODS, default: 'domain_email' },
     verifiedAt: { type: Date, default: null },
+    // Email-link verification (separate from admin approval above). Defaults to true so existing,
+    // admin-provisioned and seeded accounts are unaffected; register() sets it to false.
+    emailVerified: { type: Boolean, default: true },
+    // sha256 of the emailed token; the raw token is never stored.
+    emailVerificationToken: { type: String, select: false },
+    emailVerificationExpires: { type: Date, select: false },
     tokenVersion: { type: Number, default: 0 },
     isPrivate: { type: Boolean, default: false },
     followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
@@ -52,6 +58,9 @@ const userSchema = new mongoose.Schema(
     },
     postsCount: { type: Number, default: 0, min: 0 },
     isSuspended: { type: Boolean, default: false },
+    // Self-service deactivation: hidden everywhere like a suspension, but the owner can undo it by signing in.
+    isDeactivated: { type: Boolean, default: false },
+    deactivatedAt: { type: Date, default: null },
     suspendedReason: { type: String, default: '' },
     lastActiveAt: { type: Date, default: Date.now },
   },
@@ -93,6 +102,7 @@ userSchema.methods.toPublicJSON = function toPublicJSON({ includeEmail = false }
     batch: this.batch,
     role: this.role,
     isVerified: Boolean(this.isVerified),
+    emailVerified: this.emailVerified !== false,
     verificationStatus: this.isVerified ? 'verified' : (this.verificationStatus || 'pending'),
     isPrivate: this.isPrivate,
     followersCount: this.followers?.length || 0,

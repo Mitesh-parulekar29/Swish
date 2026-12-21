@@ -6,6 +6,7 @@ import Home from "./pages/Home";
 import Layout from "./components/Layout";
 
 const Register = lazy(() => import("./pages/Register"));
+const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Explore = lazy(() => import("./pages/Explore"));
 const Search = lazy(() => import("./pages/Search"));
@@ -77,6 +78,7 @@ export default function App() {
       <Route path="/" element={<Navigate to={user ? "/home" : "/login"} replace />} />
       <Route path="/login" element={user ? <Navigate to="/home" replace /> : <Login />} />
       <Route path="/register" element={user ? <Navigate to="/home" replace /> : <Register />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
       <Route
         element={
           <ProtectedRoute user={user}>
