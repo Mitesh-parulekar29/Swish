@@ -165,11 +165,14 @@
 @media(max-width:1140px){.home-layout{grid-template-columns:minmax(0,640px);max-width:700px;gap:0}.home-aside{display:none}}
 @media(max-width:900px){.admin-stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.explore-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.mobile-nav{height:auto;min-height:62px;padding-bottom:env(safe-area-inset-bottom)}.social-main{padding-bottom:calc(68px + env(safe-area-inset-bottom))}.profile-edit-grid{grid-template-columns:1fr}.avatar-upload-row{flex-direction:column;align-items:flex-start}.admin-stats-grid,.admin-form-grid{grid-template-columns:1fr}.admin-card{padding:16px}.explore-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.admin-report-body{flex-direction:column}.notifications-page{margin:12px auto}.notification-item{align-items:flex-start;flex-wrap:wrap}.notification-aside{width:100%;justify-content:flex-end}.profile-top{gap:14px}}
+<<<<<<< HEAD
 .mobile-nav a{display:inline-flex;align-items:center;justify-content:center;border-radius:12px;color:var(--muted);transition:background .15s,color .15s}
 .mobile-nav a:hover,.mobile-nav a:focus-visible{background:var(--soft);color:var(--text)}
 .mobile-nav a.active{background:var(--soft);color:var(--text)}
 .profile-post-feed{width:min(100%,680px);margin:0 auto}
 .icon-button.liked svg{fill:currentColor}
+=======
+>>>>>>> origin/main
 
 /* Profile actions, private-account notice */
 .profile-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}

@@ -22,7 +22,11 @@ export default function Explore() {
   const [posts, setPosts] = useState([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+<<<<<<< HEAD
   const [viewMode, setViewMode] = useState("cards");
+=======
+  const [viewMode, setViewMode] = useState("grid");
+>>>>>>> origin/main
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -257,7 +261,10 @@ export default function Explore() {
             <PostCard
               key={post.id}
               post={post}
+<<<<<<< HEAD
               captionFirst
+=======
+>>>>>>> origin/main
               onChange={(id) => setPosts((items) => items.filter((p) => p.id !== id))}
             />
           ))}

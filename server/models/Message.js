@@ -1,121 +1,37 @@
 const mongoose = require('mongoose');
 
+const MAX_MESSAGE_TEXT = 2000;
+
 const messageSchema = new mongoose.Schema(
   {
-    conversation: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Conversation',
-      required: true,
-      index: true,
-    },
-
-    sender: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-
-    receiver: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-
-    type: {
-      type: String,
-      enum: ['text', 'image', 'video'],
-      default: 'text',
-      required: true,
-    },
-
-    content: {
-      type: String,
-      default: '',
-      trim: true,
-      maxlength: 5000,
-    },
-
+    conversation: { type: mongoose.Schema.Types.ObjectId, ref: 'Conversation', required: true },
+    sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    recipient: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    text: { type: String, default: '', trim: true, maxlength: MAX_MESSAGE_TEXT },
+    // Image attachment (Cloudinary). Empty when the message is text-only.
     attachment: {
-      url: { type: String, default: '' },
-      publicId: { type: String, default: '' },
+      url: { type: String, default: '', maxlength: 2048 },
+      publicId: { type: String, default: '', maxlength: 255 },
+      width: { type: Number, default: 0 },
+      height: { type: Number, default: 0 },
+      bytes: { type: Number, default: 0 },
+      format: { type: String, default: '' },
       mimeType: { type: String, default: '' },
-      size: { type: Number, default: 0, min: 0 },
     },
-
-    editedAt: {
-      type: Date,
-      default: null,
-    },
-
-    readAt: {
-      type: Date,
-      default: null,
-    },
-
-    // Users who have deleted this message from their own chat.
-    deletedFor: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-      },
-    ],
-
-    // True when the sender deletes the message for everyone.
-    deletedForEveryone: {
-      type: Boolean,
-      default: false,
-    },
+    readAt: { type: Date, default: null },
+    // Set when the sender edits the text; drives the "Edited" label in the thread.
+    editedAt: { type: Date, default: null },
+    // Participants who chose "Delete for me". The message stays for the other side until both hide it.
+    deletedFor: { type: [mongoose.Schema.Types.ObjectId], ref: 'User', default: [] },
   },
   { timestamps: true }
 );
 
-messageSchema.pre('validate', function () {
-  if (
-    this.sender &&
-    this.receiver &&
-    this.sender.toString() === this.receiver.toString()
-  ) {
-    this.invalidate(
-      'receiver',
-      'Sender and receiver must be different.'
-    );
-  }
+messageSchema.index({ conversation: 1, createdAt: -1, _id: -1 });
+messageSchema.index({ recipient: 1, readAt: 1 });
+messageSchema.index({ conversation: 1, deletedFor: 1 });
 
-  if (this.type === 'text' && !this.content?.trim()) {
-    this.invalidate('content', 'Text message cannot be empty.');
-  }
+const Message = mongoose.model('Message', messageSchema);
+Message.MAX_MESSAGE_TEXT = MAX_MESSAGE_TEXT;
 
-  if (
-    (this.type === 'image' || this.type === 'video') &&
-    !this.attachment?.url
-  ) {
-    this.invalidate('attachment.url', 'Media attachment is required.');
-  }
-
-  if (
-    this.type === 'image' &&
-    this.attachment?.mimeType &&
-    !this.attachment.mimeType.startsWith('image/')
-  ) {
-    this.invalidate(
-      'attachment.mimeType',
-      'Only image attachments are allowed.'
-    );
-  }
-
-  if (
-    this.type === 'video' &&
-    this.attachment?.mimeType &&
-    !this.attachment.mimeType.startsWith('video/')
-  ) {
-    this.invalidate(
-      'attachment.mimeType',
-      'Only video attachments are allowed.'
-    );
-  }
-});
-
-messageSchema.index({ conversation: 1, createdAt: 1 });
-messageSchema.index({ receiver: 1, readAt: 1, createdAt: -1 });
-
-module.exports = mongoose.model('Message', messageSchema);
+module.exports = Message;
