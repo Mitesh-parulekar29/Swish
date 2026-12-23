@@ -1,84 +1,126 @@
-const API_URL = "http://localhost:5000/api/posts";
-const API_ORIGIN = API_URL.replace(/\/api\/posts$/, "");
+import { API_BASE, ApiError, apiRequest } from "../../utils/apiClient";
 
-export function mediaUrl(path) {
-  if (!path) return "";
-  if (/^(https?:|blob:|data:)/i.test(path)) return path;
-  if (path.startsWith("/")) return `${API_ORIGIN}${path}`;
-  return path;
-}
+const API_URL = `${API_BASE}/api/posts`;
 
-async function request(token, path = "", options = {}) {
-  const response = await fetch(`${API_URL}${path}`, {
+function request(token, path = "", options = {}) {
+  return apiRequest(`${API_URL}${path}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
       ...(options.headers || {}),
     },
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Request failed");
-  return result;
 }
 
-export const getFeed = (token, scope = "following") =>
-  request(token, `/feed?scope=${encodeURIComponent(scope)}`);
+function uploadWithProgress(token, formData, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", API_URL);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
-export const getExplore = (token, query = "", tag = "") => {
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && typeof onProgress === "function") {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    });
+
+    xhr.addEventListener("load", () => {
+      let parsed = null;
+      if (xhr.responseText) {
+        try {
+          parsed = JSON.parse(xhr.responseText);
+        } catch {
+          parsed = null;
+        }
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(parsed);
+        return;
+      }
+
+      reject(
+        new ApiError(
+          parsed?.message || `Upload failed (${xhr.status})`,
+          xhr.status,
+          parsed?.code || null,
+          parsed
+        )
+      );
+    });
+
+    xhr.addEventListener("error", () => {
+      reject(
+        new ApiError(
+          "Unable to reach the server. Please check your connection.",
+          0,
+          "NETWORK_ERROR"
+        )
+      );
+    });
+
+    xhr.addEventListener("abort", () => {
+      reject(new ApiError("Image upload was cancelled.", 0, "UPLOAD_ABORTED"));
+    });
+
+    xhr.send(formData);
+  });
+}
+
+export const getFeed = (token, { page = 1, limit = 50 } = {}) => {
   const params = new URLSearchParams();
-  if (query) params.append("q", query);
-  if (tag) params.append("tag", tag);
-  const qStr = params.toString();
-  return request(token, `/explore${qStr ? `?${qStr}` : ""}`);
+  if (page > 1) params.set("page", String(page));
+  if (limit !== 50) params.set("limit", String(limit));
+  const query = params.toString();
+  return request(token, `/feed${query ? `?${query}` : ""}`);
 };
 
-export const getPost = (token, id) => request(token, `/${id}`);
-export const getPostLikes = (token, id) => request(token, `/${id}/likes`);
+export const getExplorePosts = (token, { page = 1, limit = 24, days } = {}) => {
+  const params = new URLSearchParams();
+  if (page > 1) params.set("page", String(page));
+  if (limit !== 24) params.set("limit", String(limit));
+  if (days !== undefined) params.set("days", String(days));
+  const query = params.toString();
+  return request(token, `/explore${query ? `?${query}` : ""}`);
+};
+
+export const getPost = (token, id) => request(token, `/${encodeURIComponent(id)}`);
 export const getUserPosts = (token, username) =>
   request(token, `/user/${encodeURIComponent(username)}`);
 
-// Multipart create — do NOT set Content-Type; browser attaches the boundary.
-export async function createPost(token, { caption = "", image } = {}) {
-  const formData = new FormData();
-  formData.append("caption", caption);
-  if (image) formData.append("image", image);
-
-  const response = await fetch(API_URL, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  });
-
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || "Failed to create post");
-  return result;
-}
+export const createPost = (token, data, { onProgress } = {}) => {
+  if (typeof FormData !== "undefined" && data instanceof FormData) {
+    if (typeof onProgress === "function" && typeof XMLHttpRequest !== "undefined") {
+      return uploadWithProgress(token, data, onProgress);
+    }
+    return request(token, "", { method: "POST", body: data });
+  }
+  return request(token, "", { method: "POST", body: JSON.stringify(data) });
+};
 
 export const toggleLike = (token, id) =>
-  request(token, `/${id}/like`, { method: "POST" });
-
-/**
- * Add a comment or a reply.
- * @param {string} token
- * @param {string} postId
- * @param {string} text
- * @param {string|null} parentId  – null for top-level, comment _id for a reply
- */
-export const addComment = (token, postId, text, parentId = null) =>
-  request(token, `/${postId}/comments`, {
+  request(token, `/${encodeURIComponent(id)}/like`, { method: "POST" });
+export const addComment = (token, id, text) =>
+  request(token, `/${encodeURIComponent(id)}/comments`, {
     method: "POST",
-    body: JSON.stringify({ text, parentId }),
+    body: JSON.stringify({ text }),
+  });
+export const deletePost = (token, id) =>
+  request(token, `/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const reportPost = (token, id, { reason, description = "" }) =>
+  request(token, `/${encodeURIComponent(id)}/report`, {
+    method: "POST",
+    body: JSON.stringify({ reason, description }),
   });
 
+export const updatePostCaption = (token, id, caption) =>
+  request(token, `/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ caption }),
+  });
+export const getPostLikes = (token, id) => request(token, `/${encodeURIComponent(id)}/likes`);
 export const deleteComment = (token, postId, commentId) =>
-  request(token, `/${postId}/comments/${commentId}`, { method: "DELETE" });
-
-export const deletePost = (token, id) =>
-  request(token, `/${id}`, { method: "DELETE" });
-
-/**
- * Toggle like on a comment or reply.
- */
-export const toggleCommentLike = (token, postId, commentId) =>
-  request(token, `/${postId}/comments/${commentId}/like`, { method: "POST" });
+  request(token, `/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: "DELETE",
+  });

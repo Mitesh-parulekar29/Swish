@@ -1,324 +1,410 @@
-import { useEffect, useRef, useState } from "react";
-import { useAuth } from "../features/auth/AuthContext";
-import { updateProfile, updatePrivacy, getBlockedUsers, unblockUser } from "../features/auth/usersApi";
-import { changePassword } from "../features/auth/authApi";
-import Avatar from "../components/Avatar";
-import SocialIcon from "../components/SocialIcon";
-import { useTheme } from "../features/theme/ThemeContext";
+import { useEffect, useState } from "react";
+import { useAuth } from "../features/auth/authContext";
+import { changePassword, deactivateAccount, deleteAccount } from "../features/auth/authApi";
 import { useToast } from "../features/toast/ToastContext";
-import "./Privacy.css";
+import "../components/Overlays.css";
+import { listBlockedUsers, unblockUser, updatePrivacy } from "../features/auth/relationshipApi";
+import Avatar from "../components/Avatar";
+import ProfileEditForm from "../components/ProfileEditForm";
+import { getStoredTheme, setTheme } from "../utils/theme";
 
-const TABS = [
-  { id: "profile", label: "Edit profile", icon: "user" },
-  { id: "password", label: "Change password", icon: "lock" },
-  { id: "privacy", label: "Account privacy", icon: "globe" },
-  { id: "blocked", label: "Blocked users", icon: "x" },
-  { id: "appearance", label: "Appearance", icon: "globe" },
-];
-
-function EditProfileForm({ user, token, setUser }) {
-  const toast = useToast();
-  const fileInputRef = useRef(null);
-  const [fields, setFields] = useState({
-    name: user?.name || "",
-    bio: user?.bio || "",
-    department: user?.department || "",
-    course: user?.course || "",
-    batch: user?.batch || "",
-  });
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState(user?.profileImage || "");
-  const [loading, setLoading] = useState(false);
+function PrivacySection() {
+  const { token, user, setUser, logout } = useAuth();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const isPrivate = Boolean(user?.isPrivate);
 
-  const update = (key) => (e) => setFields((prev) => ({ ...prev, [key]: e.target.value }));
-
-  const onPickImage = (e) => {
-    const picked = e.target.files?.[0];
-    if (!picked) return;
-    setFile(picked);
-    setPreview(URL.createObjectURL(picked));
-  };
-
-  const submit = async (e) => {
-    e.preventDefault();
+  const toggle = async () => {
+    if (busy) return;
+    const next = !isPrivate;
+    setBusy(true);
     setError("");
     setSuccess("");
-    if (!fields.name.trim()) {
-      setError("Name cannot be empty");
-      return;
-    }
-    setLoading(true);
     try {
-      const payload = { ...fields };
-      if (file) payload.profileImage = file;
-      const result = await updateProfile(token, payload);
-      setUser(result.data.user);
-      setSuccess("Profile updated");
-      toast.success("Profile updated");
-      setFile(null);
+      const res = await updatePrivacy(token, next);
+      setUser((prev) => ({ ...prev, ...res.data.user }));
+      setSuccess(next ? "Your account is now private." : "Your account is now public.");
     } catch (err) {
-      setError(err.message);
+      if (err?.status === 401) return logout();
+      setError(err.message || "Unable to update privacy.");
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
   return (
-    <form className="settings-card" onSubmit={submit}>
-      <div className="avatar-edit-row">
-        <Avatar user={{ ...user, profileImage: preview }} size={72} />
-        <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
-          <SocialIcon name="camera" size={16} /> Change photo
-        </button>
-        <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={onPickImage} />
-      </div>
-
-      <label>
-        Name
-        <input value={fields.name} onChange={update("name")} maxLength={80} required />
-      </label>
-      <label>
-        Bio
-        <textarea value={fields.bio} onChange={update("bio")} maxLength={300} rows={3} placeholder="Tell people about yourself" />
-      </label>
-      <label>
-        Department
-        <input value={fields.department} onChange={update("department")} maxLength={80} placeholder="e.g. Computer Engineering" />
-      </label>
-      <label>
-        Course
-        <input value={fields.course} onChange={update("course")} maxLength={80} placeholder="e.g. B.E." />
-      </label>
-      <label>
-        Batch
-        <input value={fields.batch} onChange={update("batch")} maxLength={20} placeholder="e.g. 2023-27" />
-      </label>
-
-      {error && <p className="form-error">{error}</p>}
-      {success && <p className="form-success">{success}</p>}
-      <button className="primary-button full" disabled={loading}>{loading ? "Saving…" : "Save changes"}</button>
-    </form>
-  );
-}
-
-function ChangePasswordForm({ token }) {
-  const toast = useToast();
-  const [fields, setFields] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-
-  const update = (key) => (e) => setFields((prev) => ({ ...prev, [key]: e.target.value }));
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-    if (fields.newPassword.length < 8 || !/[A-Za-z]/.test(fields.newPassword) || !/\d/.test(fields.newPassword)) {
-      setError("New password must be at least 8 characters and include a letter and a number");
-      return;
-    }
-    if (fields.newPassword !== fields.confirmPassword) {
-      setError("New password and confirmation do not match");
-      return;
-    }
-    setLoading(true);
-    try {
-      await changePassword(token, fields);
-      setSuccess("Password updated");
-      toast.success("Password updated");
-      setFields({ currentPassword: "", newPassword: "", confirmPassword: "" });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <form className="settings-card" onSubmit={submit}>
-      <label>
-        Current password
-        <input type="password" autoComplete="current-password" value={fields.currentPassword} onChange={update("currentPassword")} required />
-      </label>
-      <label>
-        New password
-        <input type="password" autoComplete="new-password" value={fields.newPassword} onChange={update("newPassword")} minLength={8} required />
-      </label>
-      <label>
-        Re-enter new password
-        <input type="password" autoComplete="new-password" value={fields.confirmPassword} onChange={update("confirmPassword")} minLength={8} required />
-      </label>
-      <p className="field-hint">At least 8 characters, with a letter and a number.</p>
-
-      {error && <p className="form-error">{error}</p>}
-      {success && <p className="form-success">{success}</p>}
-      <button className="primary-button full" disabled={loading}>{loading ? "Updating…" : "Update password"}</button>
-    </form>
-  );
-}
-
-function PrivacySettings({ user, token, setUser }) {
-  const toast = useToast();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  const choose = async (isPrivate) => {
-    if (loading || Boolean(user?.isPrivate) === isPrivate) return;
-    setError("");
-    setLoading(true);
-    try {
-      const result = await updatePrivacy(token, isPrivate);
-      setUser(result.data.user);
-      toast.success(isPrivate ? "Your account is now private" : "Your account is now public");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="settings-card">
-      <div className="privacy-options">
-        <button
-          type="button"
-          className={`privacy-option ${!user?.isPrivate ? "active" : ""}`}
-          onClick={() => choose(false)}
-          disabled={loading}
-        >
-          <SocialIcon name="globe" size={20} />
-          <div>
-            <strong>Public</strong>
-            <span>Anyone can see your posts and profile.</span>
+    <div className="settings-card settings-section">
+      <div className="settings-row">
+        <div>
+          <strong>Account visibility</strong>
+          <p className="settings-help">
+            {isPrivate
+              ? "Only approved followers can see your posts. New followers must send a request."
+              : "Anyone on campus can follow you and see your posts."}
+          </p>
+        </div>
+        <div className="privacy-switch-row">
+          <div className="privacy-switch-labels" aria-hidden="true">
+            <span className={isPrivate ? "" : "current"}>Public</span>
+            <span>/</span>
+            <span className={isPrivate ? "current" : ""}>Private</span>
           </div>
-          {!user?.isPrivate && <SocialIcon name="check" size={18} />}
-        </button>
-        <button
-          type="button"
-          className={`privacy-option ${user?.isPrivate ? "active" : ""}`}
-          onClick={() => choose(true)}
-          disabled={loading}
-        >
-          <SocialIcon name="lock" size={20} />
-          <div>
-            <strong>Private</strong>
-            <span>Only your followers can see your posts.</span>
-          </div>
-          {user?.isPrivate && <SocialIcon name="check" size={18} />}
-        </button>
-      </div>
-      {error && <p className="form-error">{error}</p>}
-    </div>
-  );
-}
-
-function AppearanceSettings() {
-  const { theme, setTheme } = useTheme();
-  const options = [
-    ["system", "System", "Match your device setting."],
-    ["light", "Light", "Always use the light theme."],
-    ["dark", "Dark", "Always use the dark theme."],
-  ];
-  return (
-    <div className="settings-card">
-      <div className="privacy-options">
-        {options.map(([value, label, hint]) => (
-          <button key={value} type="button" className={`privacy-option ${theme === value ? "active" : ""}`} onClick={() => setTheme(value)}>
-            <div>
-              <strong>{label}</strong>
-              <span>{hint}</span>
-            </div>
-            {theme === value && <SocialIcon name="check" size={18} />}
+          <button
+            type="button"
+            role="switch"
+            className="toggle-switch"
+            aria-checked={isPrivate}
+            aria-label={`Private account, currently ${isPrivate ? "private" : "public"}`}
+            onClick={toggle}
+            disabled={busy}
+          >
+            <span className="toggle-switch-knob" />
           </button>
-        ))}
+        </div>
       </div>
+      {error && <p className="form-error">{error}</p>}
+      {success && <p className="form-success">{success}</p>}
     </div>
   );
 }
 
-function BlockedUsers({ token }) {
+function ChangePasswordSection() {
+  const { token, user, login } = useAuth();
+  const [form, setForm] = useState({ current: "", next: "", confirm: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const update = (e) => setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setError("");
+    setSuccess("");
+
+    if (form.next.length < 8 || !/[A-Za-z]/.test(form.next) || !/\d/.test(form.next)) {
+      setError("New password must be 8+ characters with at least one letter and one number.");
+      return;
+    }
+    if (form.next !== form.confirm) {
+      setError("New passwords do not match.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await changePassword(token, form.current, form.next);
+      // The server revokes older sessions and returns a fresh token so this device stays signed in.
+      login(res.data.token, user);
+      setForm({ current: "", next: "", confirm: "" });
+      setSuccess("Password updated. Other devices have been signed out.");
+    } catch (err) {
+      setError(err.message || "Unable to update password.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 className="settings-subheading">Change password</h2>
+      <div className="settings-card settings-section">
+        <form className="profile-edit-form" onSubmit={submit} noValidate>
+          <label>
+            Current password
+            <input name="current" type="password" value={form.current} onChange={update} autoComplete="current-password" maxLength={128} required />
+          </label>
+          <label>
+            New password
+            <input name="next" type="password" value={form.next} onChange={update} autoComplete="new-password" maxLength={128} required />
+          </label>
+          <label>
+            Confirm new password
+            <input name="confirm" type="password" value={form.confirm} onChange={update} autoComplete="new-password" maxLength={128} required />
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {success && <p className="form-success">{success}</p>}
+          <div className="button-row">
+            <button type="submit" className="primary-button" disabled={busy || !form.current || !form.next}>
+              {busy ? "Updating…" : "Update password"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </>
+  );
+}
+
+function DangerZoneSection() {
+  const { token, logout } = useAuth();
   const toast = useToast();
-  const [users, setUsers] = useState([]);
+  const [mode, setMode] = useState(null); // null | "deactivate" | "delete"
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const open = (nextMode) => {
+    setMode(nextMode);
+    setPassword("");
+    setConfirmation("");
+    setError("");
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy || !mode) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (mode === "deactivate") {
+        await deactivateAccount(token, password);
+        toast.success("Account deactivated. Sign in any time to reactivate it.");
+      } else {
+        await deleteAccount(token, password, confirmation);
+        toast.success("Your account has been permanently deleted.");
+      }
+      // The server already ended every session; this clears local state and returns to sign in.
+      logout();
+    } catch (err) {
+      setError(err.message || "Something went wrong. Please try again.");
+      setBusy(false);
+    }
+  };
+
+  const isDelete = mode === "delete";
+
+  return (
+    <>
+      <h2 className="settings-subheading">Danger zone</h2>
+      <div className="settings-card settings-section" style={{ borderColor: "#c92a37" }}>
+        {!mode && (
+          <>
+            <div>
+              <strong>Deactivate account</strong>
+              <p className="char-count" style={{ margin: "4px 0 10px" }}>
+                Hides your profile, posts and comments until you sign in again. Nothing is deleted.
+              </p>
+              <button type="button" className="secondary-button" onClick={() => open("deactivate")}>
+                Deactivate account
+              </button>
+            </div>
+            <div className="settings-row" style={{ flexDirection: "column", gap: 4 }}>
+              <strong>Delete account permanently</strong>
+              <p className="char-count" style={{ margin: "0 0 10px" }}>
+                Permanently removes your profile, posts, comments, likes, followers, messages and
+                photos. This cannot be undone.
+              </p>
+              <div>
+                <button type="button" className="danger-button" onClick={() => open("delete")}>
+                  Delete account
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {mode && (
+          <form className="profile-edit-form" onSubmit={submit} noValidate>
+            <strong>{isDelete ? "Delete your account permanently" : "Deactivate your account"}</strong>
+            <p className="char-count" style={{ margin: 0 }}>
+              {isDelete
+                ? "This removes everything and cannot be undone. Enter your password and type DELETE to confirm."
+                : "You will be signed out on every device. Sign in again whenever you want to come back."}
+            </p>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                maxLength={128}
+                required
+              />
+            </label>
+            {isDelete && (
+              <label>
+                Type DELETE to confirm
+                <input
+                  value={confirmation}
+                  onChange={(e) => setConfirmation(e.target.value)}
+                  autoComplete="off"
+                  maxLength={10}
+                  required
+                />
+              </label>
+            )}
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <div className="button-row">
+              <button
+                type="submit"
+                className={isDelete ? "danger-button" : "primary-button"}
+                disabled={busy || !password || (isDelete && confirmation !== "DELETE")}
+              >
+                {busy ? "Please wait…" : isDelete ? "Delete forever" : "Deactivate"}
+              </button>
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => setMode(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </>
+  );
+}
+
+function BlockedAccountsSection() {
+  const { token, logout } = useAuth();
+  const [blocked, setBlocked] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState("");
 
-  // Load the list of users I have blocked
   useEffect(() => {
     let active = true;
-    getBlockedUsers(token)
-      .then((result) => active && setUsers(result.data.users))
-      .catch((err) => active && setError(err.message))
-      .finally(() => active && setLoading(false));
+    listBlockedUsers(token)
+      .then((res) => {
+        if (!active) return;
+        setBlocked(res.data.users);
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err?.status === 401) return logout();
+        setError(err.message || "Failed to load blocked accounts.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, logout]);
 
-  const handleUnblock = async (id) => {
+  const unblock = async (id) => {
+    if (busyId) return;
+    setBusyId(id);
+    setError("");
     try {
       await unblockUser(token, id);
-      setUsers((list) => list.filter((u) => u.id !== id)); // remove from the list
-      toast.success("User unblocked");
+      setBlocked((prev) => prev.filter((u) => u.id !== id));
     } catch (err) {
-      setError(err.message);
+      if (err?.status === 401) return logout();
+      setError(err.message || "Unable to unblock this account.");
+    } finally {
+      setBusyId("");
     }
   };
 
-  if (loading) return <div className="settings-card"><p className="field-hint">Loading…</p></div>;
+  return (
+    <>
+      <h2 className="settings-subheading" id="blocked-accounts">Blocked accounts</h2>
+      <div className="settings-card settings-section">
+        {loading ? (
+          <p className="settings-help" role="status">Loading blocked accounts…</p>
+        ) : blocked.length === 0 ? (
+          <p className="settings-help">You haven&apos;t blocked anyone.</p>
+        ) : (
+          <ul className="settings-list">
+            {blocked.map((u) => (
+              <li key={u.id} className="settings-list-item">
+                <div className="user-inline">
+                  <Avatar user={u} size={40} />
+                  <div>
+                    <strong>{u.username}</strong>
+                    <span>{u.name}</span>
+                  </div>
+                </div>
+                <button type="button" className="secondary-button" disabled={busyId === u.id} onClick={() => unblock(u.id)}>
+                  {busyId === u.id ? "Unblocking…" : "Unblock"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && <p className="form-error">{error}</p>}
+      </div>
+    </>
+  );
+}
+
+function AppearanceSection() {
+  const [theme, setThemeState] = useState(() => getStoredTheme());
+
+  const choose = (next) => {
+    setThemeState(setTheme(next));
+  };
 
   return (
-    <div className="settings-card">
-      {error && <p className="form-error">{error}</p>}
-      {users.length === 0 ? (
-        <p className="field-hint">You haven't blocked anyone.</p>
-      ) : (
-        <ul className="blocked-list">
-          {users.map((u) => (
-            <li key={u.id} className="blocked-row">
-              <Avatar user={u} size={44} />
-              <div className="blocked-info">
-                <strong>{u.username}</strong>
-                <span>{u.name}</span>
-              </div>
-              <button type="button" className="secondary-button" onClick={() => handleUnblock(u.id)}>
-                Unblock
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <>
+      <h2 className="settings-subheading">Appearance</h2>
+      <div className="settings-card settings-section">
+        <div className="settings-row">
+          <div>
+            <strong>Theme</strong>
+            <p className="settings-help">Saved on this device and applied every time you open Swish.</p>
+          </div>
+          <div className="segmented" role="group" aria-label="Theme">
+            <button type="button" aria-pressed={theme === "light"} onClick={() => choose("light")}>
+              Light
+            </button>
+            <button type="button" aria-pressed={theme === "dark"} onClick={() => choose("dark")}>
+              Dark
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
 export default function Settings() {
-  const { user, token, setUser } = useAuth();
-  const [tab, setTab] = useState("profile");
+  const { user } = useAuth();
 
   return (
     <section className="page narrow-page">
       <h1>Settings</h1>
-      <div className="settings-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`settings-tab ${tab === t.id ? "active" : ""}`}
-            onClick={() => setTab(t.id)}
-          >
-            <SocialIcon name={t.icon} size={16} /> {t.label}
-          </button>
-        ))}
+
+      <div className="settings-card">
+        <div className="user-inline">
+          <Avatar user={user} size={64} />
+          <div>
+            <strong>{user?.username}</strong>
+            <span>{user?.name}</span>
+          </div>
+        </div>
+        <div className="settings-row">
+          <span>Account privacy</span>
+          <span>{user?.isPrivate ? "Private" : "Public"}</span>
+        </div>
+        <div className="settings-row">
+          <span>Email</span>
+          <span>{user?.email}</span>
+        </div>
+        <div className="settings-row">
+          <span>Campus role</span>
+          <span style={{ textTransform: "capitalize" }}>{user?.role}</span>
+        </div>
       </div>
 
-      {tab === "profile" && <EditProfileForm user={user} token={token} setUser={setUser} />}
-      {tab === "password" && <ChangePasswordForm token={token} />}
-      {tab === "privacy" && <PrivacySettings user={user} token={token} setUser={setUser} />}
-      {tab === "blocked" && <BlockedUsers token={token} />}
-      {tab === "appearance" && <AppearanceSettings />}
+      <AppearanceSection />
+
+      <h2 className="settings-subheading">Privacy</h2>
+      <PrivacySection />
+
+
+      <ChangePasswordSection />
+
+      <BlockedAccountsSection />
+
+      <h2 className="settings-subheading">Edit profile</h2>
+      <ProfileEditForm key={user?.id || "settings"} user={user} />
+
+      <DangerZoneSection />
     </section>
   );
 }
