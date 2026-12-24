@@ -91,6 +91,10 @@ html[data-theme="dark"] .msg-bubble.theirs { background: rgba(255, 255, 255, .09
 html[data-theme="dark"] .msg-progress { background: rgba(255, 255, 255, .12); }
 html[data-theme="dark"] .msg-composer textarea { color: var(--text); }
 html[data-theme="dark"] .msg-bubble.mine { background: #1d6fe0; }
+html[data-theme="dark"] .msg-bubble.mine.has-image,
+html[data-theme="dark"] .msg-bubble.theirs.has-image { background: transparent; }
+html[data-theme="dark"] .msg-bubble.mine.has-image,
+html[data-theme="dark"] .msg-bubble.theirs.has-image { background: transparent; }
 
 /* Notifications */
 html[data-theme="dark"] .notifications-header { border-bottom-color: var(--line); }

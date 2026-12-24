@@ -1,5 +1,5 @@
 import { Suspense, lazy } from "react";
-import { Routes, Route, Navigate, Link } from "react-router-dom";
+import { Routes, Route, Navigate, Link, useLocation } from "react-router-dom";
 import { useAuth } from "./features/auth/authContext";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
@@ -49,6 +49,8 @@ function AdminRoute({ user, children }) {
 
 export default function App() {
   const { user, token, loading, sessionError, retrySession, logout } = useAuth();
+  const location = useLocation();
+  const backgroundLocation = location.state?.backgroundLocation;
 
   if (loading) return <div className="app-loading" role="status">Loading Swish…</div>;
 
@@ -74,7 +76,7 @@ export default function App() {
 
   return (
     <Suspense fallback={<div className="app-loading" role="status">Loading…</div>}>
-      <Routes>
+      <Routes location={backgroundLocation || location}>
       <Route path="/" element={<Navigate to={user ? "/home" : "/login"} replace />} />
       <Route path="/login" element={user ? <Navigate to="/home" replace /> : <Login />} />
       <Route path="/register" element={user ? <Navigate to="/home" replace /> : <Register />} />
@@ -105,6 +107,14 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {backgroundLocation && (
+        <Routes>
+          <Route
+            path="/post/:id"
+            element={<ProtectedRoute user={user}><PostDetail /></ProtectedRoute>}
+          />
+        </Routes>
+      )}
     </Suspense>
   );
 }

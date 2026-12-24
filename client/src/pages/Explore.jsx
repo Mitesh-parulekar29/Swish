@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/authContext";
 import { getExplorePosts } from "../features/posts/postsApi";
 import { getSuggestions, searchUsers } from "../features/auth/usersApi";
@@ -18,11 +18,12 @@ function mergeUniquePosts(existing, incoming) {
 
 export default function Explore() {
   const { token, logout } = useAuth();
+  const location = useLocation();
 
   const [posts, setPosts] = useState([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
-  const [viewMode, setViewMode] = useState("grid");
+  const [viewMode, setViewMode] = useState("cards");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -257,6 +258,7 @@ export default function Explore() {
             <PostCard
               key={post.id}
               post={post}
+              captionFirst
               onChange={(id) => setPosts((items) => items.filter((p) => p.id !== id))}
             />
           ))}
@@ -265,7 +267,11 @@ export default function Explore() {
         <div className="explore-grid">
           {posts.map((post) => (
             <article className="explore-tile" key={post.id}>
-              <Link to={`/post/${post.id}`} className="explore-tile-link">
+              <Link
+                to={`/post/${post.id}`}
+                state={post.image ? { backgroundLocation: location } : undefined}
+                className="explore-tile-link"
+              >
                 {post.image ? (
                   <img
                     src={resolveMediaUrl(post.image)}

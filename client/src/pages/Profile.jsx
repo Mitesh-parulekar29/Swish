@@ -5,10 +5,10 @@ import { getUser, followUser, unfollowUser, getFollowers, getFollowing } from ".
 import { blockUser, unblockUser } from "../features/auth/relationshipApi";
 import { openConversation } from "../features/messages/messagesApi";
 import { getUserPosts } from "../features/posts/postsApi";
-import { resolveMediaUrl } from "../utils/mediaUrl";
 import Avatar from "../components/Avatar";
 import ProfileEditForm from "../components/ProfileEditForm";
 import UserListModal from "../components/UserListModal";
+import PostCard from "../components/PostCard";
 
 function formatRoleLabel(role) {
   if (!role) return "";
@@ -322,25 +322,14 @@ export default function Profile() {
       </div>
 
       {posts.length ? (
-        <div className="post-grid">
+        <div className="profile-post-feed">
           {posts.map((post) => (
-            <article className="grid-post" key={post.id}>
-              <Link
-                to={`/post/${post.id}`}
-                aria-label={post.caption ? post.caption.slice(0, 80) : `View post by @${profile.username}`}
-              >
-                {post.image ? (
-                  <img
-                    src={resolveMediaUrl(post.image)}
-                    alt={post.caption || `Post by @${profile.username}`}
-                    loading="lazy"
-                    decoding="async"
-                  />
-                ) : (
-                  <div className="grid-text">{post.caption}</div>
-                )}
-              </Link>
-            </article>
+            <PostCard
+              key={post.id}
+              post={post}
+              captionFirst
+              onChange={(id) => setPosts((current) => current.filter((item) => item.id !== id))}
+            />
           ))}
         </div>
       ) : (

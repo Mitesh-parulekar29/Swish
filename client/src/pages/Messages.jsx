@@ -129,11 +129,32 @@ function Thread({ conversationId, token, onMarkedRead, onRemoved, onChanged, log
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState("");
   const [pendingDelete, setPendingDelete] = useState(null); // { message, scope: "me" | "everyone" }
+  const [openMessageMenuId, setOpenMessageMenuId] = useState("");
+  const messageMenuRef = useRef(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
   const [deleteChatBusy, setDeleteChatBusy] = useState(false);
   // The header is fetched on its own so it shows even while the messages are still loading.
   const [headerState, setHeaderState] = useState({ id: "", user: null });
+
+  useEffect(() => {
+    if (!openMessageMenuId) return undefined;
+    const onPointerDown = (event) => {
+      if (!messageMenuRef.current?.contains(event.target)) setOpenMessageMenuId("");
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpenMessageMenuId("");
+        messageMenuRef.current?.querySelector(".msg-menu-trigger")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMessageMenuId]);
 
   const handleAuthError = useCallback(
     (err) => {
@@ -202,11 +223,15 @@ function Thread({ conversationId, token, onMarkedRead, onRemoved, onChanged, log
     };
   }, [token, conversationId, reloadKey, handleAuthError, onMarkedRead]);
 
-  // Scroll to newest message when the list changes.
-  useEffect(() => {
+  const scrollToLatest = useCallback(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+  }, []);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(scrollToLatest);
+    return () => cancelAnimationFrame(frame);
+  }, [messages.length, scrollToLatest]);
 
   // Revoke object URLs to avoid leaking memory.
   useEffect(() => {
@@ -411,17 +436,21 @@ function Thread({ conversationId, token, onMarkedRead, onRemoved, onChanged, log
         {messages.map((m) => {
           const imageUrl = m.attachment?.url ? resolveMediaUrl(m.attachment.url) : "";
           return (
-            <div key={m.id} className={`msg-bubble-row ${m.isMine ? "mine" : "theirs"}`}>
-              <div className={`msg-bubble ${m.isMine ? "mine" : "theirs"}`}>
+            <div key={m.id} className={`msg-bubble-row ${m.isMine ? "mine" : "theirs"} ${imageUrl ? "has-image" : ""}`}>
+              <div className={`msg-bubble ${m.isMine ? "mine" : "theirs"} ${imageUrl ? "has-image" : ""}`}>
                 {imageUrl && (
-                  <button
-                    type="button"
-                    className="msg-image-button"
-                    onClick={() => setLightbox(imageUrl)}
-                    aria-label="Open image larger"
-                  >
-                    <img src={imageUrl} alt="Shared attachment" loading="lazy" decoding="async" />
-                  </button>
+                  <div className="msg-image-wrap">
+                    <button type="button" className="msg-image-button" onClick={() => setLightbox(imageUrl)} aria-label="Open image larger">
+                      <img src={imageUrl} alt="Shared attachment" loading="lazy" decoding="async" onLoad={() => {
+                        if (m.id === messages[messages.length - 1]?.id) scrollToLatest();
+                      }} />
+                    </button>
+                    <span className="msg-image-meta">
+                      {formatTime(m.createdAt)}
+                      {m.editedAt && <span className="edited-label">Â· Edited</span>}
+                      {m.isMine && m.id === lastReadMine && <span className="msg-image-seen" aria-label="Seen">{"\u2713\u2713"}</span>}
+                    </span>
+                  </div>
                 )}
                 {editingId === m.id ? (
                   <div className="msg-edit-box">
@@ -444,11 +473,30 @@ function Thread({ conversationId, token, onMarkedRead, onRemoved, onChanged, log
                   </div>
                 ) : (
                   <>
-                    {m.text && <p>{m.text}</p>}
+                    {m.text && <p className={imageUrl ? "msg-image-caption" : undefined}>{m.text}</p>}
                     <span className="msg-time">
                       {formatTime(m.createdAt)}
                       {m.editedAt && <span className="edited-label">· Edited</span>}
                     </span>
+                    <div className={`msg-menu-wrap ${m.isMine ? "mine" : "theirs"}`} ref={openMessageMenuId === m.id ? messageMenuRef : null}>
+                      <button
+                        type="button"
+                        className="msg-menu-trigger"
+                        aria-label={`Message actions${m.text ? ` for ${m.text.slice(0, 40)}` : ""}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openMessageMenuId === m.id}
+                        onClick={() => setOpenMessageMenuId((current) => current === m.id ? "" : m.id)}
+                      >
+                        <SocialIcon name="more" size={18} />
+                      </button>
+                      {openMessageMenuId === m.id && (
+                        <div className="msg-menu" role="menu" aria-label="Message actions">
+                          {m.isMine && <button type="button" role="menuitem" onClick={() => { setOpenMessageMenuId(""); startEdit(m); }}>Edit</button>}
+                          <button type="button" role="menuitem" onClick={() => { setOpenMessageMenuId(""); setPendingDelete({ message: m, scope: "me" }); }}>Delete for me</button>
+                          {m.isMine && <button type="button" role="menuitem" onClick={() => { setOpenMessageMenuId(""); setPendingDelete({ message: m, scope: "everyone" }); }}>Delete for everyone</button>}
+                        </div>
+                      )}
+                    </div>
                     <div className="msg-bubble-actions">
                       {m.isMine && (
                         <button type="button" onClick={() => startEdit(m)} aria-label="Edit message">

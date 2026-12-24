@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../features/auth/authContext";
 import { getPost } from "../features/posts/postsApi";
 import PostCard from "../components/PostCard";
@@ -8,10 +8,19 @@ export default function PostDetail() {
   const { id } = useParams();
   const { token, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [post, setPost] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+
+  const closePost = useCallback(() => {
+    if (location.state?.backgroundLocation) {
+      navigate(-1);
+    } else {
+      navigate("/home");
+    }
+  }, [location.state, navigate]);
 
   useEffect(() => {
     if (!token || !id) return undefined;
@@ -41,6 +50,15 @@ export default function PostDetail() {
     };
   }, [token, id, logout, reloadKey]);
 
+  useEffect(() => {
+    if (!post?.image) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") closePost();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [post?.image, closePost]);
+
   if (loading) return <div className="page-loading">Loading post…</div>;
 
   if (error) {
@@ -63,8 +81,24 @@ export default function PostDetail() {
     );
   }
 
-  return post ? (
-    <section className="detail-wrap">
+  return post ? post.image ? (
+    <div className="post-detail-overlay" onClick={closePost}>
+      <div className="post-detail-shell" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="post-detail-close" onClick={closePost} aria-label="Close comments">
+          <span aria-hidden="true">×</span>
+        </button>
+        <section
+          className="post-detail-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Post by ${post.user?.username || "campus member"}`}
+        >
+          <PostCard post={post} showComments onChange={() => navigate("/home", { replace: true })} />
+        </section>
+      </div>
+    </div>
+  ) : (
+    <section className="detail-wrap post-detail-text">
       <PostCard post={post} showComments onChange={() => navigate("/home")} />
     </section>
   ) : (

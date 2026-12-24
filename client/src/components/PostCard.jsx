@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import Avatar from "./Avatar";
 import SocialIcon from "./SocialIcon";
 import UserListModal from "./UserListModal";
@@ -38,12 +38,14 @@ function timeAgo(value) {
   return `${days}d`;
 }
 
-export default function PostCard({ post, onChange, showComments = false }) {
+export default function PostCard({ post, onChange, showComments = false, captionFirst = false }) {
   const { token, user, logout } = useAuth();
+  const location = useLocation();
   const [liked, setLiked] = useState(Boolean(post.isLiked));
   const [likes, setLikes] = useState(post.likesCount || 0);
   const [caption, setCaption] = useState(post.caption || "");
   const [comment, setComment] = useState("");
+  const commentInputRef = useRef(null);
   const [comments, setComments] = useState(() => (Array.isArray(post.comments) ? post.comments : []));
   const [commentsCount, setCommentsCount] = useState(post.commentsCount || 0);
   const [likeBusy, setLikeBusy] = useState(false);
@@ -247,8 +249,16 @@ export default function PostCard({ post, onChange, showComments = false }) {
   const canDeleteComment = (item) =>
     Boolean(item.user) && (item.user.id === user?.id || isOwnPost || isAdmin);
 
+  const postCaption = caption ? (
+    <p className="post-caption">
+      <strong>{post.user.username}</strong> {caption}
+    </p>
+  ) : null;
+
+  const focusCommentInput = () => commentInputRef.current?.focus();
+
   return (
-    <article className="post-card">
+    <article className={`post-card${showComments && post.image ? " post-card-detail" : ""}`}>
       <div className="post-header">
         <Link to={`/profile/${post.user.username}`} className="user-inline">
           <Avatar user={post.user} size={42} />
@@ -340,6 +350,9 @@ export default function PostCard({ post, onChange, showComments = false }) {
         </form>
       )}
 
+      <div className={`post-content${showComments && post.image ? " post-content-expanded" : ""}`}>
+      {captionFirst && postCaption}
+
       {post.image && (
         <img
           className="post-image"
@@ -355,9 +368,20 @@ export default function PostCard({ post, onChange, showComments = false }) {
         <button className={`icon-button ${liked ? "liked" : ""}`} onClick={like} disabled={likeBusy} aria-label={liked ? "Unlike" : "Like"}>
           <SocialIcon name="heart" />
         </button>
-        <Link to={`/post/${post.id}`} className="icon-button" aria-label="Comment">
-          <SocialIcon name="message" />
-        </Link>
+        {post.image ? (
+          <Link
+            to={`/post/${post.id}`}
+            state={{ backgroundLocation: location }}
+            className="icon-button"
+            aria-label="Open comments"
+          >
+            <SocialIcon name="message" />
+          </Link>
+        ) : (
+          <button type="button" className="icon-button" onClick={focusCommentInput} aria-label="Write a comment">
+            <SocialIcon name="message" />
+          </button>
+        )}
         <span className="action-spacer" />
         <span className="post-time">{timeAgo(post.createdAt)}</span>
       </div>
@@ -371,15 +395,17 @@ export default function PostCard({ post, onChange, showComments = false }) {
           <strong>0 likes</strong>
         )}
       </div>
-      {caption && (
-        <p className="post-caption">
-          <strong>{post.user.username}</strong> {caption}
-        </p>
-      )}
+      {!captionFirst && postCaption}
       {!showComments && commentsCount > 0 && (
-        <Link to={`/post/${post.id}`} className="comments-link">
-          View all {commentsCount} {commentsCount === 1 ? "comment" : "comments"}
-        </Link>
+        post.image ? (
+          <Link to={`/post/${post.id}`} state={{ backgroundLocation: location }} className="comments-link">
+            View all {commentsCount} {commentsCount === 1 ? "comment" : "comments"}
+          </Link>
+        ) : (
+          <button type="button" className="comments-link" onClick={focusCommentInput}>
+            View all {commentsCount} {commentsCount === 1 ? "comment" : "comments"}
+          </button>
+        )
       )}
 
       {showComments && (
@@ -428,6 +454,7 @@ export default function PostCard({ post, onChange, showComments = false }) {
       )}
       <form className="comment-form" onSubmit={commentSubmit}>
         <input
+          ref={commentInputRef}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder="Add a comment…"
@@ -439,6 +466,8 @@ export default function PostCard({ post, onChange, showComments = false }) {
           {commentBusy ? "Posting…" : "Post"}
         </button>
       </form>
+
+      </div>
 
       {editOpen && (
         <Modal title="Edit caption" onClose={() => !editBusy && setEditOpen(false)} size="md">
