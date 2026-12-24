@@ -119,7 +119,7 @@ export default function Layout() {
         <Outlet key={location.pathname} />
       </main>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {[links[0], links[1], links[2], links[5]].map(([to, icon, label]) => (
+        {[links[0], links[1], links[2], links[3], links[5]].map(([to, icon, label]) => (
           <NavLink key={to} to={to} title={label} aria-label={label}><SocialIcon name={icon} size={22} /></NavLink>
         ))}
         {isAdmin && <NavLink to="/admin" title="Admin" aria-label="Admin"><SocialIcon name="shield" size={22} /></NavLink>}
