@@ -5,6 +5,15 @@
 .messages-main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
 .msg-list{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
 .msg-item{display:flex;gap:12px;align-items:center;padding:12px 18px;text-decoration:none;color:inherit;border-bottom:1px solid var(--line)}
+.msg-list-row{position:relative;display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.msg-list-row .msg-item{flex:1;min-width:0;border:0;padding-right:4px}
+.conversation-menu-wrap{position:relative;display:flex;align-items:center;padding:0 10px 0 2px}
+.conversation-menu-trigger{width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;touch-action:manipulation}
+.conversation-menu-trigger:hover,.conversation-menu-trigger[aria-expanded="true"]{background:var(--soft);color:var(--text)}
+.conversation-menu-trigger:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.conversation-menu{position:absolute;right:8px;top:calc(100% - 8px);z-index:30;min-width:190px;padding:5px;border:1px solid var(--line);border-radius:9px;background:var(--panel);box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.conversation-menu button{width:100%;padding:10px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.conversation-menu button:hover,.conversation-menu button:focus-visible{background:var(--soft)}
 .msg-item:hover,.msg-item.active{background:rgba(0,0,0,.04)}
 .msg-item-body{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
 .msg-item-top,.msg-item-bottom{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -262,9 +271,19 @@
   .messages-page {
     height: calc(100vh - 128px);
     height: calc(100dvh - 128px - env(safe-area-inset-bottom, 0px));
+    min-height: 0;
     margin: 0;
     border-radius: 0;
     border-right: 0;
     border-left: 0;
   }
+
+  .msg-thread-header { gap: 8px; padding: 10px 12px; }
+  .msg-thread-user { flex: 1; min-width: 0; }
+  .msg-thread-user-text strong,
+  .msg-thread-user-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg-hide { flex: none; padding: 7px 9px; }
+  .msg-scroll { padding: 12px; }
+  .msg-composer { gap: 6px; padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
+  .msg-composer textarea { min-width: 0; font-size: 16px; }
 }

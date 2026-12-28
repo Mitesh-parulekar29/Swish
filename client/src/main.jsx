@@ -8,6 +8,7 @@ import { ToastProvider } from "./features/toast/ToastContext.jsx";
 import "./index.css";
 import "./App.css";
 import "./styles/theme-dark.css";
+import "./styles/motion.css";
 import { applyTheme, getStoredTheme } from "./utils/theme";
 
 applyTheme(getStoredTheme());

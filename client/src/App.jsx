@@ -20,6 +20,7 @@ const AdminUsers = lazy(() => import("./pages/admin/AdminUsers"));
 const AdminReports = lazy(() => import("./pages/admin/AdminReports"));
 const AdminCampusMembers = lazy(() => import("./pages/admin/AdminCampusMembers"));
 const AdminProvisioning = lazy(() => import("./pages/admin/AdminProvisioning"));
+const Landing = lazy(() => import("./pages/Landing"));
 
 function ProtectedRoute({ user, children }) {
   return user ? children : <Navigate to="/login" replace />;
@@ -77,7 +78,8 @@ export default function App() {
   return (
     <Suspense fallback={<div className="app-loading" role="status">Loading…</div>}>
       <Routes location={backgroundLocation || location}>
-      <Route path="/" element={<Navigate to={user ? "/home" : "/login"} replace />} />
+      <Route path="/" element={user ? <Navigate to="/home" replace /> : <Landing />} />
+      <Route path="/landing" element={<Landing />} />
       <Route path="/login" element={user ? <Navigate to="/home" replace /> : <Login />} />
       <Route path="/register" element={user ? <Navigate to="/home" replace /> : <Register />} />
       <Route path="/verify-email" element={<VerifyEmail />} />

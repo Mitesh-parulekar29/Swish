@@ -37,6 +37,17 @@ function formatTime(value) {
 }
 
 function ConversationList({ conversations, activeId, loading, error, onRetry, onRequestDelete }) {
+  const [openMenuId, setOpenMenuId] = useState("");
+  const menuRef = useRef(null);
+  useEffect(() => {
+    if (!openMenuId) return undefined;
+    const closeOutside = (event) => { if (!menuRef.current?.contains(event.target)) setOpenMenuId(""); };
+    const closeEscape = (event) => { if (event.key === "Escape") setOpenMenuId(""); };
+    document.addEventListener("mousedown", closeOutside);
+    document.addEventListener("touchstart", closeOutside);
+    document.addEventListener("keydown", closeEscape);
+    return () => { document.removeEventListener("mousedown", closeOutside); document.removeEventListener("touchstart", closeOutside); document.removeEventListener("keydown", closeEscape); };
+  }, [openMenuId]);
   if (loading && conversations.length === 0) {
     return <p className="msg-status" role="status">Loading conversations…</p>;
   }
@@ -91,15 +102,10 @@ function ConversationList({ conversations, activeId, loading, error, onRetry, on
               </div>
             </div>
           </Link>
-          <button
-            type="button"
-            className="msg-remove-button"
-            onClick={() => onRequestDelete?.(c)}
-            aria-label={`Delete conversation with @${c.otherUser.username}`}
-            title="Delete conversation"
-          >
-            🗑
-          </button>
+          <div className="conversation-menu-wrap" ref={openMenuId === c.id ? menuRef : null}>
+            <button type="button" className="conversation-menu-trigger" aria-label={`Conversation options for @${c.otherUser.username}`} aria-haspopup="menu" aria-expanded={openMenuId === c.id} onClick={() => setOpenMenuId((current) => current === c.id ? "" : c.id)}><SocialIcon name="more" size={19} /></button>
+            {openMenuId === c.id && <div className="conversation-menu" role="menu"><button type="button" role="menuitem" className="danger-text" onClick={() => { setOpenMenuId(""); onRequestDelete?.(c); }}>Delete conversation</button></div>}
+          </div>
         </li>
       ))}
     </ul>

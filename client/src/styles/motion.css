@@ -1,0 +1,63 @@
+:root {
+  --motion-press: 120ms;
+  --motion-menu: 180ms;
+  --motion-page: 240ms;
+  --motion-ease-in: cubic-bezier(.4, 0, 1, 1);
+  --motion-ease-out: cubic-bezier(0, 0, .2, 1);
+  --motion-distance: 12px;
+}
+
+button, a.primary-button, a.secondary-button, a.danger-button,
+.primary-button, .secondary-button, .social-nav, .post-menu button,
+.post-menu-trigger, .toggle-switch-knob, .segmented button,
+input, textarea, select {
+  transition-property: transform, opacity, background-color, border-color, color;
+  transition-duration: var(--motion-press);
+  transition-timing-function: var(--motion-ease-out);
+}
+
+button:active, a.primary-button:active, a.secondary-button:active,
+.primary-button:active, .secondary-button:active, .danger-button:active {
+  transform: scale(.98);
+}
+
+.overlay-backdrop {
+  animation: motion-fade-in var(--motion-menu) var(--motion-ease-out) both;
+}
+.overlay-panel {
+  animation: motion-enter var(--motion-page) var(--motion-ease-out) both;
+}
+.post-menu {
+  transform-origin: top right;
+  animation: motion-menu-in var(--motion-menu) var(--motion-ease-out) both;
+}
+.toast { animation-duration: var(--motion-menu); }
+.page, .auth-box, .admin-shell {
+  animation: motion-enter var(--motion-page) var(--motion-ease-out) both;
+}
+.page-loading, .app-loading, .admin-empty-text, .empty-state {
+  animation: motion-fade-in var(--motion-menu) var(--motion-ease-out) both;
+}
+
+@keyframes motion-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-enter {
+  from { opacity: 0; transform: translateY(var(--motion-distance)); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes motion-menu-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+  button:active, a.primary-button:active, a.secondary-button:active,
+  .primary-button:active, .secondary-button:active, .danger-button:active {
+    transform: none;
+  }
+}
