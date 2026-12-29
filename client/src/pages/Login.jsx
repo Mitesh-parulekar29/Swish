@@ -62,7 +62,7 @@ function Login() {
   return (
     <div className="auth-page fade-in">
       <div className="auth-box">
-        <div className="auth-brand">swish</div>
+        <Link className="auth-brand" to="/" aria-label="SWISH home">swish</Link>
 
         <h1>Welcome back.</h1>
         <p className="auth-subtitle">Sign in with your verified campus account.</p>
@@ -108,6 +108,9 @@ function Login() {
         <p className="auth-switch">
           Don't have an account?{" "}
           <Link to="/register">Create one</Link>
+        </p>
+        <p className="auth-switch auth-return-link">
+          <Link to="/">Back to SWISH home</Link>
         </p>
       </div>
     </div>

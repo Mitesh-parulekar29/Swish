@@ -69,6 +69,18 @@ html[data-theme="dark"] .auth-box select {
   color: var(--text);
   border-color: var(--line);
 }
+html[data-theme="dark"] .auth-box select {
+  color-scheme: dark;
+  background-color: #151517;
+}
+html[data-theme="dark"] .auth-box select option {
+  background-color: #151517;
+  color: #f2f2f2;
+}
+html[data-theme="dark"] .auth-box select option:checked {
+  background-color: #2a2a2d;
+  color: #f2f2f2;
+}
 html[data-theme="dark"] .auth-page { background: var(--bg); }
 html[data-theme="dark"] .auth-brand,
 html[data-theme="dark"] .auth-box h1 { color: var(--text); }

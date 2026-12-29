@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../features/auth/authContext";
 import { getUnreadNotificationCount } from "../features/notifications/notificationsApi";
 import SocialIcon from "./SocialIcon";
@@ -19,6 +19,8 @@ const links = [
 export default function Layout() {
   const { user, token, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const routeHistory = useRef([location.pathname]);
   const isAdmin = user?.role === "admin";
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -53,6 +55,24 @@ export default function Layout() {
 
   const displayedUnread = token ? unreadCount : 0;
   const unreadLabel = displayedUnread > 99 ? "99+" : String(displayedUnread);
+  useEffect(() => {
+    const routes = routeHistory.current;
+    if (routes.length > 1 && routes[routes.length - 2] === location.pathname) {
+      routes.pop();
+    } else if (routes[routes.length - 1] !== location.pathname) {
+      routes.push(location.pathname);
+    }
+  }, [location.pathname]);
+
+  const goBack = () => {
+    const routes = routeHistory.current;
+    if (routes.length > 1) {
+      routes.pop();
+      navigate(routes[routes.length - 1]);
+    } else {
+      navigate("/home");
+    }
+  };
 
   return (
     <div className="social-app">
@@ -95,7 +115,12 @@ export default function Layout() {
       </aside>
       <main id="main-content" className="social-main">
         <header className="mobile-header">
-          <NavLink to="/home" className="brand">swish</NavLink>
+          <div className="mobile-header-leading">
+            <button type="button" className="mobile-back-button" onClick={goBack} aria-label="Go back">
+              <SocialIcon name="back" size={21} />
+            </button>
+            <NavLink to="/home" className="brand">swish</NavLink>
+          </div>
           <div className="mobile-header-actions">
             <NavLink
               to="/notifications"
@@ -114,8 +139,16 @@ export default function Layout() {
               </NavLink>
             )}
             <NavLink to="/profile" title="Your profile" aria-label="Your profile"><Avatar user={user} size={30} /></NavLink>
+            <button type="button" className="mobile-logout-button" onClick={logout} aria-label="Log out" title="Log out">
+              <SocialIcon name="logout" size={18} /><span>Log out</span>
+            </button>
           </div>
         </header>
+        <div className="desktop-page-toolbar">
+          <button type="button" className="app-back-button" onClick={goBack}>
+            <SocialIcon name="back" size={18} /> Back
+          </button>
+        </div>
         <Outlet key={location.pathname} />
       </main>
       <nav className="mobile-nav" aria-label="Mobile navigation">
