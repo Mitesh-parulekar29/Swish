@@ -4,6 +4,7 @@
 
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -20,16 +21,17 @@
   display: inline-block;
   margin-bottom: 56px;
   font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -1.5px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
   color: #111111;
 }
 
 .auth-box h1 {
   margin: 0;
   font-size: 36px;
-  line-height: 1.1;
-  letter-spacing: -1.5px;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
   font-weight: 600;
   color: #111111;
 }
@@ -37,6 +39,7 @@
 .auth-subtitle {
   margin: 10px 0 32px;
   font-size: 15px;
+  line-height: 1.55;
   color: #5c5c62;
 }
 
@@ -55,6 +58,19 @@
   border-radius: 10px;
   background: #ffffff;
   color: #111111;
+  transition: border-color .15s ease;
+}
+
+.auth-box select {
+  line-height: 46px;
+}
+
+.auth-box select option {
+  line-height: normal;
+}
+
+.auth-box input::placeholder {
+  color: #8a8a90;
 }
 
 .auth-box input:focus,
@@ -77,7 +93,9 @@
   border-radius: 10px;
   background: #111111;
   color: #ffffff;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   cursor: pointer;
 }
 
@@ -87,7 +105,7 @@
 
 .auth-box form > button:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .auth-box form > button:active {
@@ -97,12 +115,14 @@
 .auth-error {
   margin: 2px 0;
   font-size: 14px;
+  line-height: 1.45;
   color: #c9182b;
 }
 
 .auth-success {
   margin: 2px 0;
   font-size: 14px;
+  line-height: 1.45;
   color: #16794c;
 }
 
@@ -110,7 +130,7 @@
   margin: 4px 0 8px;
   font-size: 14px;
   color: #555555;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .auth-link-button {
