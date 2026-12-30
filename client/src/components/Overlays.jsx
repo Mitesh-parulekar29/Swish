@@ -5,19 +5,26 @@ import "./Overlays.css";
 export function Modal({ title, onClose, children, size = "md" }) {
   const titleId = useId();
   const panelRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement;
-    panelRef.current?.focus();
+    if (panelRef.current && !panelRef.current.contains(document.activeElement)) {
+      panelRef.current.focus();
+    }
     const onKey = (e) => {
-      if (e.key === "Escape") onClose?.();
+      if (e.key === "Escape") onCloseRef.current?.();
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
       if (previouslyFocused && typeof previouslyFocused.focus === "function") previouslyFocused.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="overlay-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
