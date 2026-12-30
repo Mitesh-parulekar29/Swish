@@ -38,6 +38,18 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const onCommentsUpdated = (event) => {
+      const { postId, commentsCount } = event.detail || {};
+      if (!postId || typeof commentsCount !== "number") return;
+      setPosts((prev) =>
+        prev.map((item) => (item.id === postId ? { ...item, commentsCount } : item))
+      );
+    };
+    window.addEventListener("swish:post-comments-updated", onCommentsUpdated);
+    return () => window.removeEventListener("swish:post-comments-updated", onCommentsUpdated);
+  }, []);
+
+  useEffect(() => {
     if (!token) return undefined;
     let active = true;
 

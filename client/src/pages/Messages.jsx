@@ -73,12 +73,14 @@ function ConversationList({ conversations, activeId, loading, error, onRetry, on
   }
   return (
     <ul className="msg-list" aria-label="Conversations">
-      {conversations.map((c) => (
-        <li key={c.id} className="msg-list-row">
+      {conversations.map((c) => {
+        const isActive = activeId === c.id;
+        return (
+        <li key={c.id} className={`msg-list-row ${isActive ? "active" : ""}`}>
           <Link
             to={`/messages/${c.id}`}
-            className={`msg-item ${activeId === c.id ? "active" : ""} ${c.unreadCount > 0 ? "unread" : ""}`}
-            aria-current={activeId === c.id ? "page" : undefined}
+            className={`msg-item ${isActive ? "active" : ""} ${c.unreadCount > 0 ? "unread" : ""}`}
+            aria-current={isActive ? "page" : undefined}
           >
             <Avatar user={c.otherUser} size={44} />
             <div className="msg-item-body">
@@ -107,7 +109,8 @@ function ConversationList({ conversations, activeId, loading, error, onRetry, on
             {openMenuId === c.id && <div className="conversation-menu" role="menu"><button type="button" role="menuitem" className="danger-text" onClick={() => { setOpenMenuId(""); onRequestDelete?.(c); }}>Delete conversation</button></div>}
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

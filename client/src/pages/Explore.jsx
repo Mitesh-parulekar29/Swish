@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/authContext";
 import { getExplorePosts } from "../features/posts/postsApi";
-import { getSuggestions, searchUsers } from "../features/auth/usersApi";
+import { searchUsers } from "../features/auth/usersApi";
 import { resolveMediaUrl } from "../utils/mediaUrl";
-import Avatar from "../components/Avatar";
 import PostCard from "../components/PostCard";
 import SocialIcon from "../components/SocialIcon";
 import UserDirectoryList from "../components/UserDirectoryList";
@@ -30,7 +29,6 @@ export default function Explore() {
   const [loadMoreError, setLoadMoreError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [suggestions, setSuggestions] = useState([]);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -47,19 +45,27 @@ export default function Explore() {
   }, []);
 
   useEffect(() => {
+    const onCommentsUpdated = (event) => {
+      const { postId, commentsCount } = event.detail || {};
+      if (!postId || typeof commentsCount !== "number") return;
+      setPosts((prev) =>
+        prev.map((item) => (item.id === postId ? { ...item, commentsCount } : item))
+      );
+    };
+    window.addEventListener("swish:post-comments-updated", onCommentsUpdated);
+    return () => window.removeEventListener("swish:post-comments-updated", onCommentsUpdated);
+  }, []);
+
+  useEffect(() => {
     if (!token) return undefined;
     let active = true;
 
-    Promise.all([
-      getExplorePosts(token, { page: 1, limit: EXPLORE_PAGE_SIZE }),
-      getSuggestions(token).catch(() => ({ data: { users: [] } })),
-    ])
-      .then(([exploreRes, suggestionsRes]) => {
+    getExplorePosts(token, { page: 1, limit: EXPLORE_PAGE_SIZE })
+      .then((exploreRes) => {
         if (!active) return;
         setPosts(exploreRes.data.posts || []);
         setPage(exploreRes.data.pagination?.page || 1);
         setHasMore(Boolean(exploreRes.data.pagination?.hasMore));
-        setSuggestions(suggestionsRes.data?.users || []);
         setError("");
         setLoadMoreError("");
       })
@@ -193,7 +199,7 @@ export default function Explore() {
           />
         </div>
 
-        {query.trim() ? (
+        {query.trim() && (
           searching ? (
             <div className="explore-search-status">Searching campus directory…</div>
           ) : searchError ? (
@@ -203,26 +209,7 @@ export default function Explore() {
           ) : (
             <p className="admin-empty-text">No matching campus profiles found.</p>
           )
-        ) : suggestions.length > 0 ? (
-          <div className="explore-people-strip">
-            <span className="explore-strip-label">Campus profiles</span>
-            <div className="explore-people-list">
-              {suggestions.map((person) => (
-                <Link
-                  key={person.id}
-                  to={`/profile/${person.username}`}
-                  className="explore-person-chip"
-                >
-                  <Avatar user={person} size={32} />
-                  <div>
-                    <strong>{person.username}</strong>
-                    <span>{person.name}</span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        ) : null}
+        )}
       </div>
 
       {loading ? (

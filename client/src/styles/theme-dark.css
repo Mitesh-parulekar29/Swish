@@ -147,8 +147,8 @@ html[data-theme="dark"] .post-report-panel textarea { background: var(--panel); 
 
 /* Messages */
 html[data-theme="dark"] .messages-page { background: var(--panel); }
-html[data-theme="dark"] .msg-item:hover,
-html[data-theme="dark"] .msg-item.active { background: rgba(255, 255, 255, .06); }
+html[data-theme="dark"] .msg-list-row:hover { background: rgba(255, 255, 255, .05); }
+html[data-theme="dark"] .msg-list-row.active { background: rgba(255, 255, 255, .08); }
 html[data-theme="dark"] .msg-bubble.theirs { background: rgba(255, 255, 255, .09); }
 html[data-theme="dark"] .msg-progress { background: rgba(255, 255, 255, .12); }
 html[data-theme="dark"] .msg-composer textarea { color: var(--text); }
@@ -177,6 +177,13 @@ html[data-theme="dark"] .notification-thumb { border-color: var(--line); }
 html[data-theme="dark"] .comments-link,
 html[data-theme="dark"] .post-report-trigger { color: var(--muted); }
 html[data-theme="dark"] .comment-form input { color: var(--text); }
+html[data-theme="dark"] .post-detail-dialog,
+html[data-theme="dark"] .post-card-detail,
+html[data-theme="dark"] .post-detail-side,
+html[data-theme="dark"] .post-detail-text > .post-card { background: var(--panel); color: var(--text); }
+html[data-theme="dark"] .post-comment-item { background: var(--soft); border-color: var(--line); }
+html[data-theme="dark"] .post-detail-side > .comment-form input { background: var(--soft); border-color: var(--line); color: var(--text); }
+html[data-theme="dark"] .post-comment-item .comment-delete-button:hover { color: #ff6b6b; background: rgba(255, 107, 107, .14); }
 
 /* Ensure the popup and dialog surfaces read well */
 html[data-theme="dark"] .overlay-backdrop { background: rgba(0, 0, 0, .7); }
