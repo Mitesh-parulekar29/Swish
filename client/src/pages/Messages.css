@@ -257,9 +257,11 @@
 
 @media (max-width: 760px) {
   .messages-page {
-    margin: 16px auto;
-    height: calc(100vh - 32px);
-    height: calc(100dvh - 32px);
+    margin: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    height: calc(100dvh - 112px);
   }
 
   .msg-image-button img {
@@ -269,8 +271,8 @@
 
 @media (max-width: 600px) {
   .messages-page {
-    height: calc(100vh - 128px);
-    height: calc(100dvh - 128px - env(safe-area-inset-bottom, 0px));
+    height: calc(100vh - 122px);
+    height: calc(100dvh - 122px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     min-height: 0;
     margin: 0;
     border-radius: 0;
@@ -282,8 +284,9 @@
   .msg-thread-user { flex: 1; min-width: 0; }
   .msg-thread-user-text strong,
   .msg-thread-user-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .msg-hide { flex: none; padding: 7px 9px; }
+  .msg-hide { flex: none; padding: 7px 10px; min-height: 36px; }
   .msg-scroll { padding: 12px; }
-  .msg-composer { gap: 6px; padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
+  .msg-menu, .conversation-menu { max-width: calc(100vw - 24px); }
+  .msg-composer { gap: 6px; padding: 10px 12px max(10px, env(safe-area-inset-bottom, 0px)); }
   .msg-composer textarea { min-width: 0; font-size: 16px; }
 }

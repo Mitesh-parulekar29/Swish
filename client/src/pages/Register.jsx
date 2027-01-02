@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getVerificationConfig, registerUser, resendVerification } from "../features/auth/authApi";
+import SwishLogo from "../components/SwishLogo";
 import "./Home.css";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -103,7 +104,9 @@ function Register() {
     return (
       <div className="auth-page fade-in">
         <div className="auth-box">
-          <div className="auth-brand">swish</div>
+          <Link className="auth-brand" to="/" aria-label="SWISH home">
+          <SwishLogo height={24} decorative />
+        </Link>
           <h1>Check your email.</h1>
           <p className="auth-subtitle">{submittedResult.message}</p>
           <div className="auth-info">
@@ -137,7 +140,9 @@ function Register() {
   return (
     <div className="auth-page fade-in">
       <div className="auth-box">
-        <div className="auth-brand">swish</div>
+        <Link className="auth-brand" to="/" aria-label="SWISH home">
+          <SwishLogo height={24} decorative />
+        </Link>
 
         <h1>Create your account.</h1>
         <p className="auth-subtitle">{domainHint}</p>

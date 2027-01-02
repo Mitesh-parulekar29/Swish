@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../features/auth/authContext";
 import { getUnreadNotificationCount } from "../features/notifications/notificationsApi";
+import {
+  getStoredSidebarCollapsed,
+  setSidebarCollapsed as persistSidebarCollapsed,
+} from "../utils/sidebar";
 import SocialIcon from "./SocialIcon";
+import SwishLogo from "./SwishLogo";
 import Avatar from "./Avatar";
 import "./Social.css";
 
@@ -23,6 +28,13 @@ export default function Layout() {
   const routeHistory = useRef([location.pathname]);
   const isAdmin = user?.role === "admin";
   const [unreadCount, setUnreadCount] = useState(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    getStoredSidebarCollapsed()
+  );
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => persistSidebarCollapsed(!prev));
+  };
 
   useEffect(() => {
     if (!token) {
@@ -77,8 +89,49 @@ export default function Layout() {
   return (
     <div className="social-app">
       <a href="#main-content" className="skip-link">Skip to main content</a>
+      <header className="app-header mobile-header">
+        <div className="app-header-leading mobile-header-leading">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!sidebarCollapsed}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            <SocialIcon name="menu" size={22} />
+          </button>
+          <button type="button" className="mobile-back-button" onClick={goBack} aria-label="Go back">
+            <SocialIcon name="back" size={21} />
+          </button>
+          <NavLink to="/home" className="brand" aria-label="Swish home">
+            <SwishLogo height={24} className="brand-logo" decorative />
+          </NavLink>
+        </div>
+        <div className="mobile-header-actions">
+          <NavLink
+            to="/notifications"
+            className="mobile-bell-link"
+            title="Notifications"
+            aria-label={displayedUnread > 0 ? `Notifications (${displayedUnread} unread)` : "Notifications"}
+          >
+            <SocialIcon name="bell" size={22} />
+            {displayedUnread > 0 && (
+              <span className="nav-badge nav-badge-compact" aria-hidden="true">{unreadLabel}</span>
+            )}
+          </NavLink>
+          {isAdmin && (
+            <NavLink to="/admin" title="Admin Dashboard" aria-label="Admin Dashboard">
+              <SocialIcon name="shield" size={22} />
+            </NavLink>
+          )}
+          <NavLink to="/profile" title="Your profile" aria-label="Your profile"><Avatar user={user} size={30} /></NavLink>
+          <button type="button" className="mobile-logout-button" onClick={logout} aria-label="Log out" title="Log out">
+            <SocialIcon name="logout" size={18} /><span>Log out</span>
+          </button>
+        </div>
+      </header>
       <aside className="social-sidebar">
-        <NavLink to="/home" className="brand">swish</NavLink>
         <nav aria-label="Primary navigation">
           {links.map(([to, icon, label]) => (
             <NavLink
@@ -90,11 +143,12 @@ export default function Layout() {
                   ? `${label} (${displayedUnread} unread)`
                   : label
               }
-              title={label}
+              title={sidebarCollapsed ? undefined : label}
+              data-tooltip={sidebarCollapsed ? label : undefined}
               className={({ isActive }) => `social-nav ${isActive ? "active" : ""}`}
             >
               <SocialIcon name={icon} size={23} />
-              <span>{label}</span>
+              <span className="social-nav-label">{label}</span>
               {to === "/notifications" && displayedUnread > 0 && (
                 <span className="nav-badge" aria-hidden="true">
                   {unreadLabel}
@@ -103,47 +157,43 @@ export default function Layout() {
             </NavLink>
           ))}
           {isAdmin && (
-            <NavLink to="/admin" aria-label="Admin" title="Admin" className={({ isActive }) => `social-nav ${isActive ? "active" : ""}`}>
-              <SocialIcon name="shield" size={23} /><span>Admin</span>
+            <NavLink
+              to="/admin"
+              aria-label="Admin"
+              title={sidebarCollapsed ? undefined : "Admin"}
+              data-tooltip={sidebarCollapsed ? "Admin" : undefined}
+              className={({ isActive }) => `social-nav ${isActive ? "active" : ""}`}
+            >
+              <SocialIcon name="shield" size={23} />
+              <span className="social-nav-label">Admin</span>
             </NavLink>
           )}
         </nav>
         <div className="sidebar-bottom">
-          <NavLink to="/settings" aria-label="Settings" title="Settings" className="social-nav"><SocialIcon name="menu" size={23} /><span>Settings</span></NavLink>
-          <button type="button" className="social-nav logout-button" onClick={logout} aria-label="Log out" title="Log out"><Avatar user={user} size={25} /><span>Log out</span></button>
+          <NavLink
+            to="/settings"
+            aria-label="Settings"
+            title={sidebarCollapsed ? undefined : "Settings"}
+            data-tooltip={sidebarCollapsed ? "Settings" : undefined}
+            className={({ isActive }) => `social-nav ${isActive ? "active" : ""}`}
+          >
+            <SocialIcon name="menu" size={23} />
+            <span className="social-nav-label">Settings</span>
+          </NavLink>
+          <button
+            type="button"
+            className="social-nav logout-button"
+            onClick={logout}
+            aria-label="Log out"
+            title={sidebarCollapsed ? undefined : "Log out"}
+            data-tooltip={sidebarCollapsed ? "Log out" : undefined}
+          >
+            <Avatar user={user} size={25} />
+            <span className="social-nav-label">Log out</span>
+          </button>
         </div>
       </aside>
       <main id="main-content" className="social-main">
-        <header className="mobile-header">
-          <div className="mobile-header-leading">
-            <button type="button" className="mobile-back-button" onClick={goBack} aria-label="Go back">
-              <SocialIcon name="back" size={21} />
-            </button>
-            <NavLink to="/home" className="brand">swish</NavLink>
-          </div>
-          <div className="mobile-header-actions">
-            <NavLink
-              to="/notifications"
-              className="mobile-bell-link"
-              title="Notifications"
-              aria-label={displayedUnread > 0 ? `Notifications (${displayedUnread} unread)` : "Notifications"}
-            >
-              <SocialIcon name="bell" size={22} />
-              {displayedUnread > 0 && (
-                <span className="nav-badge nav-badge-compact" aria-hidden="true">{unreadLabel}</span>
-              )}
-            </NavLink>
-            {isAdmin && (
-              <NavLink to="/admin" title="Admin Dashboard" aria-label="Admin Dashboard">
-                <SocialIcon name="shield" size={22} />
-              </NavLink>
-            )}
-            <NavLink to="/profile" title="Your profile" aria-label="Your profile"><Avatar user={user} size={30} /></NavLink>
-            <button type="button" className="mobile-logout-button" onClick={logout} aria-label="Log out" title="Log out">
-              <SocialIcon name="logout" size={18} /><span>Log out</span>
-            </button>
-          </div>
-        </header>
         <div className="desktop-page-toolbar">
           <button type="button" className="app-back-button" onClick={goBack}>
             <SocialIcon name="back" size={18} /> Back

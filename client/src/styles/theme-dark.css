@@ -36,8 +36,11 @@ html[data-theme="dark"] .avatar { background: #2a2a31; color: #d4d4d8; }
 html[data-theme="dark"] .post-image,
 html[data-theme="dark"] .grid-post { background: #202027; }
 
-/* Mobile chrome */
-html[data-theme="dark"] .mobile-header { background: rgba(11, 11, 13, .96); }
+/* Mobile chrome & desktop header */
+html[data-theme="dark"] .app-header { background: var(--panel); }
+@media (max-width: 600px) {
+  html[data-theme="dark"] .mobile-header { background: rgba(11, 11, 13, .96); }
+}
 html[data-theme="dark"] .mobile-nav { background: var(--panel); }
 
 /* Feedback text */

@@ -10,8 +10,10 @@ import "./App.css";
 import "./styles/theme-dark.css";
 import "./styles/motion.css";
 import { applyTheme, getStoredTheme } from "./utils/theme";
+import { applySidebarCollapsed, getStoredSidebarCollapsed } from "./utils/sidebar";
 
 applyTheme(getStoredTheme());
+applySidebarCollapsed(getStoredSidebarCollapsed());
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
