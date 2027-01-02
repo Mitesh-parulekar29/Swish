@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { verifyEmail } from "../features/auth/authApi";
+import SwishLogo from "../components/SwishLogo";
 import "./Home.css";
 
 function VerifyEmail() {
@@ -29,7 +30,9 @@ function VerifyEmail() {
   return (
     <div className="auth-page fade-in">
       <div className="auth-box">
-        <div className="auth-brand">swish</div>
+        <Link className="auth-brand" to="/" aria-label="SWISH home">
+          <SwishLogo height={24} decorative />
+        </Link>
 
         {status === "loading" && <h1>Verifying...</h1>}
 

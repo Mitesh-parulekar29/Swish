@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { loginUser, resendVerification } from "../features/auth/authApi";
 import { useToast } from "../features/toast/ToastContext";
 import { useAuth } from "../features/auth/authContext";
+import SwishLogo from "../components/SwishLogo";
 import "./Home.css";
 
 function Login() {
@@ -62,7 +63,9 @@ function Login() {
   return (
     <div className="auth-page fade-in">
       <div className="auth-box">
-        <Link className="auth-brand" to="/" aria-label="SWISH home">swish</Link>
+        <Link className="auth-brand" to="/" aria-label="SWISH home">
+          <SwishLogo height={24} decorative />
+        </Link>
 
         <h1>Welcome back.</h1>
         <p className="auth-subtitle">Sign in with your verified campus account.</p>

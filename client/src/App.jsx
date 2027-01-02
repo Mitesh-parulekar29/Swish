@@ -4,6 +4,7 @@ import { useAuth } from "./features/auth/authContext";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
 import Layout from "./components/Layout";
+import SwishLogo from "./components/SwishLogo";
 
 const Register = lazy(() => import("./pages/Register"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
@@ -59,7 +60,7 @@ export default function App() {
     return (
       <div className="auth-page">
         <div className="auth-box">
-          <div className="auth-brand">swish</div>
+          <div className="auth-brand"><SwishLogo height={24} /></div>
           <h1>Connection issue.</h1>
           <p className="auth-subtitle">{sessionError}</p>
           <div style={{ display: "flex", gap: "12px" }}>
