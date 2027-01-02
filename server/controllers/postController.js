@@ -46,6 +46,9 @@ function isValidExternalImageUrl(value) {
   }
 }
 
+const isVisibleComment = (comment) =>
+  !comment.user || (!comment.user.isSuspended && !comment.user.isDeactivated && comment.user.isVerified !== false);
+
 const serializeComment = (comment) => {
   const author = comment.user;
   const hasPopulatedAuthor = author && typeof author === 'object' && author.username;
@@ -390,7 +393,7 @@ const getPost = async (req, res) => {
     if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
 
     const visibleComments = (post.comments || [])
-      .filter((c) => !c.user || (!c.user.isSuspended && !c.user.isDeactivated && c.user.isVerified !== false))
+      .filter(isVisibleComment)
       .map(serializeComment);
 
     return res.json({
@@ -490,13 +493,14 @@ const addComment = async (req, res) => {
       req.params.id,
       { $push: { comments: { user: req.user._id, text } } },
       { returnDocument: 'after', runValidators: true }
-    ).populate('comments.user', 'name username profileImage');
+    ).populate('comments.user', 'name username profileImage isSuspended isDeactivated isVerified');
 
     if (!updatedPost) {
       return res.status(404).json({ success: false, message: 'Post not found' });
     }
 
     const addedComment = updatedPost.comments[updatedPost.comments.length - 1];
+    const visibleCommentsCount = updatedPost.comments.filter(isVisibleComment).length;
     await createNotificationSafe({
       recipientId: access.post.user,
       actorId: req.user._id,
@@ -508,7 +512,7 @@ const addComment = async (req, res) => {
     return res.status(201).json({
       success: true,
       data: {
-        commentsCount: updatedPost.comments.length,
+        commentsCount: visibleCommentsCount,
         comment: serializeComment(addedComment),
       },
     });
@@ -632,11 +636,14 @@ const deleteComment = async (req, res) => {
     await Post.updateOne({ _id: post._id }, { $pull: { comments: { _id: comment._id } } });
     await Notification.deleteMany({ type: 'comment', commentId: comment._id });
 
-    const updated = await Post.findById(post._id).select('comments');
+    const updated = await Post.findById(post._id)
+      .select('comments')
+      .populate('comments.user', 'isSuspended isDeactivated isVerified');
+    const visibleCommentsCount = updated ? updated.comments.filter(isVisibleComment).length : 0;
     return res.json({
       success: true,
       message: 'Comment deleted',
-      data: { commentId: comment._id, commentsCount: updated.comments.length },
+      data: { commentId: comment._id, commentsCount: visibleCommentsCount },
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Failed to delete comment' });

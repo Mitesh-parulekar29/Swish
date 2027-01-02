@@ -29,6 +29,8 @@ html[data-theme="dark"] .comment-submit-button { background: transparent; color:
 html[data-theme="dark"] .notifications-tab.active { background: var(--accent); }
 html[data-theme="dark"] .primary-button:hover { opacity: .92; }
 html[data-theme="dark"] .secondary-button { color: var(--text); background: var(--soft); border-color: var(--soft); }
+html[data-theme="dark"] .create-upload-box .secondary-button { background: var(--panel); border-color: var(--line); }
+html[data-theme="dark"] .create-upload-box .secondary-button:hover:not(:disabled) { border-color: var(--muted); }
 html[data-theme="dark"] .danger-button { color: #fff; }
 
 /* Avatars and image placeholders */
@@ -50,9 +52,13 @@ html[data-theme="dark"] .form-success,
 html[data-theme="dark"] .auth-success { color: #4ade80; }
 html[data-theme="dark"] .feed-inline-error,
 html[data-theme="dark"] .admin-banner-error { background: rgba(239, 68, 68, .12); border-color: #7f1d1d; color: #fca5a5; }
-html[data-theme="dark"] .status-verified { background: rgba(34, 197, 94, .16); color: #4ade80; }
-html[data-theme="dark"] .status-pending { background: rgba(245, 158, 11, .16); color: #fbbf24; }
-html[data-theme="dark"] .status-rejected { background: rgba(239, 68, 68, .16); color: #f87171; }
+html[data-theme="dark"] .status-verified { background: rgba(34, 197, 94, .16); border-color: rgba(34, 197, 94, .3); color: #4ade80; }
+html[data-theme="dark"] .status-pending { background: rgba(245, 158, 11, .16); border-color: rgba(245, 158, 11, .3); color: #fbbf24; }
+html[data-theme="dark"] .status-rejected { background: rgba(239, 68, 68, .16); border-color: rgba(239, 68, 68, .3); color: #f87171; }
+html[data-theme="dark"] .admin-stat-card:hover { border-color: var(--muted); background: var(--soft); }
+html[data-theme="dark"] .admin-tab:not(.active):hover { border-color: var(--line); }
+html[data-theme="dark"] .admin-page .secondary-button { background: var(--soft); border-color: var(--line); }
+html[data-theme="dark"] .admin-page .secondary-button:hover:not(:disabled) { border-color: var(--muted); }
 
 /* Form controls */
 html[data-theme="dark"] .create-page-card input,
@@ -71,6 +77,50 @@ html[data-theme="dark"] .auth-box select {
   background: var(--panel);
   color: var(--text);
   border-color: var(--line);
+}
+html[data-theme="dark"] .auth-box input:focus,
+html[data-theme="dark"] .auth-box select:focus,
+html[data-theme="dark"] .post-report-panel select:focus,
+html[data-theme="dark"] .post-report-panel textarea:focus,
+html[data-theme="dark"] .create-page-card input:focus,
+html[data-theme="dark"] .create-page-card textarea:focus,
+html[data-theme="dark"] .profile-edit-form input:focus,
+html[data-theme="dark"] .profile-edit-form textarea:focus,
+html[data-theme="dark"] .admin-filters select:focus,
+html[data-theme="dark"] .admin-form input:focus,
+html[data-theme="dark"] .admin-form select:focus,
+html[data-theme="dark"] .inline-role-label select:focus,
+html[data-theme="dark"] .admin-inline-input:focus {
+  border-color: var(--accent);
+}
+html[data-theme="dark"] .post-report-panel select {
+  color-scheme: dark;
+  background-color: #151517;
+}
+html[data-theme="dark"] .auth-box form > button.loading::after {
+  border-color: rgba(17, 17, 17, 0.25);
+  border-top-color: #111;
+}
+html[data-theme="dark"] .toast {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
+}
+html[data-theme="dark"] .admin-filters select,
+html[data-theme="dark"] .admin-form select,
+html[data-theme="dark"] .inline-role-label select {
+  color-scheme: dark;
+  background-color: #151517;
+}
+html[data-theme="dark"] .admin-filters select option,
+html[data-theme="dark"] .admin-form select option,
+html[data-theme="dark"] .inline-role-label select option {
+  background-color: #151517;
+  color: #f2f2f2;
+}
+html[data-theme="dark"] .admin-filters select option:checked,
+html[data-theme="dark"] .admin-form select option:checked,
+html[data-theme="dark"] .inline-role-label select option:checked {
+  background-color: #2a2a2d;
+  color: #f2f2f2;
 }
 html[data-theme="dark"] .auth-box select {
   color-scheme: dark;
@@ -100,8 +150,8 @@ html[data-theme="dark"] .post-report-panel textarea { background: var(--panel); 
 
 /* Messages */
 html[data-theme="dark"] .messages-page { background: var(--panel); }
-html[data-theme="dark"] .msg-item:hover,
-html[data-theme="dark"] .msg-item.active { background: rgba(255, 255, 255, .06); }
+html[data-theme="dark"] .msg-list-row:hover { background: rgba(255, 255, 255, .05); }
+html[data-theme="dark"] .msg-list-row.active { background: rgba(255, 255, 255, .08); }
 html[data-theme="dark"] .msg-bubble.theirs { background: rgba(255, 255, 255, .09); }
 html[data-theme="dark"] .msg-progress { background: rgba(255, 255, 255, .12); }
 html[data-theme="dark"] .msg-composer textarea { color: var(--text); }
@@ -120,6 +170,7 @@ html[data-theme="dark"] .notification-excerpt { color: var(--muted); }
 html[data-theme="dark"] .notifications-filters { border-color: var(--line); }
 html[data-theme="dark"] .notifications-tab { background: var(--panel); color: var(--muted); }
 html[data-theme="dark"] .notification-item { background: var(--panel); border-color: var(--line); }
+html[data-theme="dark"] .notification-item:hover { border-color: var(--muted); }
 html[data-theme="dark"] .notification-item.unread { background: rgba(0, 100, 209, .14); border-color: #1e3a5f; }
 html[data-theme="dark"] .notification-open-link { color: #7ab8ff; }
 html[data-theme="dark"] .notification-read-btn { background: var(--panel); color: #7ab8ff; border-color: #1e3a5f; }
@@ -129,7 +180,19 @@ html[data-theme="dark"] .notification-thumb { border-color: var(--line); }
 html[data-theme="dark"] .comments-link,
 html[data-theme="dark"] .post-report-trigger { color: var(--muted); }
 html[data-theme="dark"] .comment-form input { color: var(--text); }
+html[data-theme="dark"] .post-detail-dialog,
+html[data-theme="dark"] .post-card-detail,
+html[data-theme="dark"] .post-detail-side,
+html[data-theme="dark"] .post-detail-text > .post-card { background: var(--panel); color: var(--text); }
+html[data-theme="dark"] .post-comment-item { background: var(--soft); border-color: var(--line); }
+html[data-theme="dark"] .post-detail-side > .comment-form input { background: var(--soft); border-color: var(--line); color: var(--text); }
+html[data-theme="dark"] .post-comment-item .comment-delete-button:hover { color: #ff6b6b; background: rgba(255, 107, 107, .14); }
 
 /* Ensure the popup and dialog surfaces read well */
 html[data-theme="dark"] .overlay-backdrop { background: rgba(0, 0, 0, .7); }
+html[data-theme="dark"] .toggle-switch[aria-checked="false"] .toggle-switch-knob { background: var(--muted); }
 html[data-theme="dark"] .toggle-switch[aria-checked="true"] .toggle-switch-knob { background: #111; }
+html[data-theme="dark"] .settings-card .secondary-button { background: var(--soft); border-color: var(--line); }
+html[data-theme="dark"] .settings-card .secondary-button:hover:not(:disabled) { border-color: var(--muted); }
+html[data-theme="dark"] .settings-card .segmented button:not([aria-pressed="true"]) { color: var(--muted); }
+html[data-theme="dark"] .settings-card .segmented button:not([aria-pressed="true"]):hover { background: var(--soft); color: var(--text); }
